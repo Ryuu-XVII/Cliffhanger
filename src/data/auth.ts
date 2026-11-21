@@ -3,6 +3,7 @@ import * as AuthSession from 'expo-auth-session';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
+import { setAniListToken } from '@/api/anilist';
 import { supabase } from './supabase';
 
 /**
@@ -63,6 +64,22 @@ export async function linkAniList(): Promise<string> {
 }
 
 /**
+ * True when an auth link is a password-recovery link rather than a plain
+ * sign-in. Both establish a session, but recovery is only half a flow: without
+ * this the user taps "reset my password", lands signed in, and is never asked
+ * to set a new one - so the thing they came to do silently never happens.
+ */
+export function isRecoveryUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    const hash = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+    return parsed.searchParams.get('type') === 'recovery' || hash.get('type') === 'recovery';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Turns a `cliffhanger://auth-callback` URL into an active Supabase session,
  * whichever of Supabase's two link shapes it carries: a PKCE `?code=`
  * (Google/Apple OAuth) or an implicit `#access_token=`/`refresh_token=`
@@ -95,7 +112,30 @@ async function finishOAuth(url: string): Promise<void> {
   if (!applied) throw new Error('Sign-in returned no session');
 }
 export async function readAniListToken() { try { const token = await SecureStore.getItemAsync(ANILIST_TOKEN_KEY); const expiry = await SecureStore.getItemAsync(ANILIST_EXPIRY_KEY); if (expiry && Number(expiry) < Date.now()) { await clearAniListToken(); return null; } return token; } catch { return null; } }
-export async function clearAniListToken() { await SecureStore.deleteItemAsync(ANILIST_TOKEN_KEY).catch(() => undefined); await SecureStore.deleteItemAsync(ANILIST_EXPIRY_KEY).catch(() => undefined); }
+/**
+ * Forgets the linked AniList account completely.
+ *
+ * There are two copies of the token: the one in secure storage and the one the
+ * API client holds in memory. This used to erase only the first, so signing out
+ * left the client still sending a dead token on every request - which is why
+ * signing out and back in did not clear the "session expired" state. Clearing
+ * one without the other is not a thing a caller should be able to do, so both
+ * happen here.
+ */
+export async function clearAniListToken() {
+  setAniListToken(null);
+  await SecureStore.deleteItemAsync(ANILIST_TOKEN_KEY).catch(() => undefined);
+  await SecureStore.deleteItemAsync(ANILIST_EXPIRY_KEY).catch(() => undefined);
+}
+
+/** True when this device still holds a token, whatever the linked state says. */
+export async function hasStoredAniListToken(): Promise<boolean> {
+  try {
+    return (await SecureStore.getItemAsync(ANILIST_TOKEN_KEY)) !== null;
+  } catch {
+    return false;
+  }
+}
 /** Takes no argument: the function deletes whoever the JWT says is calling. */
 export async function deleteAccount() { const { error } = await supabase.rpc('delete_my_account'); if (error) throw error; await supabase.auth.signOut(); }
 

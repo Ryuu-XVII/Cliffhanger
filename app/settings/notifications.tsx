@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Switch, View } from 'react-native';
 
 import {
   cancelAll,
@@ -12,6 +12,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { toast } from '@/stores/toastStore';
 import { hairline, radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { Input } from '@/ui/Input';
 import { Button } from '@/ui/Button';
 import { Chip } from '@/ui/Chip';
 import { ScreenHeader } from '@/ui/Header';
@@ -103,8 +104,10 @@ export default function NotificationSettingsScreen() {
             style={{
               marginHorizontal: spacing.gutter,
               padding: spacing.md,
-              borderRadius: radii.md,
+              borderRadius: radii.lg,
               backgroundColor: colors.surfaceContainerLow,
+              borderWidth: 1,
+              borderColor: colors.surfaceContainerHighest,
             }}
           >
             <Text variant="bodyMd">Notifications are blocked</Text>
@@ -170,7 +173,7 @@ export default function NotificationSettingsScreen() {
                 accessibilityLabel="Apply custom quiet hours"
                 style={{ justifyContent: 'center', paddingHorizontal: spacing.sm }}
               >
-                <Text variant="labelLg" colour={colors.primary} uppercase>
+                <Text variant="mono" colour={colors.primary} uppercase>
                   Set
                 </Text>
               </Pressable>
@@ -185,8 +188,8 @@ export default function NotificationSettingsScreen() {
               : `${queued} ${queued === 1 ? 'alert' : 'alerts'} queued for the next seven days.`}
           </Text>
           <Text variant="labelSm" colour="onSurfaceVariant" style={{ marginTop: spacing.xs }}>
-            Alerts are scheduled locally so they still fire offline. Push notifications cover
-            titles airing beyond this seven-day window.
+            Alerts are scheduled on this device so they still fire offline. Anything airing beyond
+            this window arrives as a push notification instead, so you are never told twice.
           </Text>
 
           <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md }}>
@@ -206,7 +209,7 @@ export default function NotificationSettingsScreen() {
               accessibilityLabel="Clear all scheduled alerts"
               style={{ justifyContent: 'center', paddingHorizontal: spacing.md }}
             >
-              <Text variant="labelLg" colour={colors.error} uppercase>
+              <Text variant="mono" colour={colors.error} uppercase>
                 Clear
               </Text>
             </Pressable>
@@ -228,7 +231,7 @@ function Section({
 }) {
   return (
     <View style={{ paddingHorizontal: spacing.gutter, marginTop: spacing.xl }}>
-      <Text variant="labelLg" colour="onSurfaceVariant" uppercase>
+      <Text variant="mono" colour="onSurfaceVariant" uppercase>
         {title}
       </Text>
       {hint ? (
@@ -252,7 +255,7 @@ function TimeField({
 }) {
   const { colors } = useTheme();
   return (
-    <TextInput
+    <Input
       value={value}
       onChangeText={onChange}
       placeholder="HH:MM"
@@ -262,15 +265,15 @@ function TimeField({
       accessibilityLabel={`${label} time, 24-hour HH:MM`}
       style={{
         width: 76,
-        height: 44,
+        // minHeight, not height: at the largest OS font size a line of body
+        // text is taller than this box, and a fixed height clips it.
+        minHeight: 44,
+        paddingVertical: spacing.xs,
         paddingHorizontal: spacing.sm,
         borderRadius: radii.DEFAULT,
         backgroundColor: colors.surfaceContainerHigh,
         borderWidth: 1,
         borderColor: hairline,
-        color: colors.onSurface,
-        fontFamily: 'HankenGrotesk_400Regular',
-        fontSize: 16,
         textAlign: 'center',
       }}
     />
@@ -309,3 +312,7 @@ function ToggleRow({
     </View>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

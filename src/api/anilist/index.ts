@@ -29,7 +29,7 @@ import type {
 } from './types';
 
 export * from './types';
-export { setAniListToken, hasAniListToken } from './client';
+export { setAniListToken, hasAniListToken, setAniListTokenRejectedHandler } from './client';
 
 const PER_PAGE = 24;
 /** AniList rejects very large id_in sets, so multi-id lookups are chunked. */
@@ -67,6 +67,15 @@ export interface SearchParams {
   countryOfOrigin?: string;
   sort?: string[];
   includeAdult?: boolean;
+  /** Abandons the request if the caller loses interest (see api/http.ts). */
+  signal?: AbortSignal;
+  /**
+   * Retry a query that found nothing with a widened one. Worth it for a search
+   * the user has committed to; wasteful for a typeahead, where a query that
+   * matches nothing is usually just a half-typed word and every relax step is
+   * another rate-limited round trip.
+   */
+  relax?: boolean;
 }
 
 export interface Paged<T> {
@@ -161,6 +170,8 @@ export async function searchMedia(params: SearchParams): Promise<Paged<AniListMe
     countryOfOrigin,
     sort = ['SEARCH_MATCH', 'POPULARITY_DESC'],
     includeAdult = false,
+    signal,
+    relax = true,
   } = params;
 
   const trimmed = query.trim();
@@ -229,7 +240,7 @@ export async function searchMedia(params: SearchParams): Promise<Paged<AniListMe
       source_in: nonEmpty(source),
       countryOfOrigin: countryOfOrigin ?? undefined,
       sort,
-    }, { priority: 'high' });
+    }, { priority: 'high', signal });
     const result = page(data.Page, pageNumber);
     // Warm the per-title cache so tapping a result renders instantly.
     for (const item of result.items) primeMediaLite(item);
@@ -241,7 +252,13 @@ export async function searchMedia(params: SearchParams): Promise<Paged<AniListMe
     // catches that common case without turning every search into a fan-out:
     // relaxQuery always returns a strictly shorter query or null, so this
     // recurses at most a handful of times before giving up.
-    if (result.items.length === 0 && !hasFilter && pageNumber === 1) {
+    //
+    // It deliberately applies to every page, not just the first. Relaxation is
+    // pure, so page 2 of the original query relaxes to page 2 of the same
+    // relaxed query and infinite scroll keeps working; restricting it to page 1
+    // meant the second page went back to the original query that had already
+    // returned nothing, and the results list simply stopped.
+    if (relax && result.items.length === 0 && !hasFilter) {
       const relaxed = relaxQuery(trimmed);
       if (relaxed) return searchMedia({ ...params, query: relaxed });
     }
@@ -274,20 +291,25 @@ export function relaxQuery(trimmed: string): string | null {
 export async function getMedia(id: number): Promise<AniListMedia> {
   const key = `anilist:media:${id}`;
 
-  return withCache(key, TTL.title, async () => {
-    const data = await anilistRequest<{ Media: AniListMedia | null }>(
-      MEDIA_DETAIL_QUERY,
-      { id },
-      { priority: 'high' },
-    );
-    if (!data.Media) throw new Error(`Media ${id} not found`);
-    const media = data.Media;
-    // Re-stamp with the longer TTL when the series can never change again.
-    const ttl =
-      media.status === 'FINISHED' || media.status === 'CANCELLED' ? TTL.finishedTitle : TTL.title;
-    cacheSet(key, media, ttl);
-    return media;
-  });
+  return withCache(
+    key,
+    // A series that can never change again earns the long tier. This has to be
+    // decided here rather than by re-stamping inside the fetcher, which
+    // withCache would then overwrite with the tier it was handed.
+    (media: AniListMedia) =>
+      media.status === 'FINISHED' || media.status === 'CANCELLED'
+        ? TTL.finishedTitle
+        : TTL.title,
+    async () => {
+      const data = await anilistRequest<{ Media: AniListMedia | null }>(
+        MEDIA_DETAIL_QUERY,
+        { id },
+        { priority: 'high' },
+      );
+      if (!data.Media) throw new Error(`Media ${id} not found`);
+      return data.Media;
+    },
+  );
 }
 
 export async function getMediaByIds(ids: number[]): Promise<AniListMediaLite[]> {
@@ -356,7 +378,7 @@ export interface AniListStudio {
 }
 
 /** Typeahead for the search screen's studio filter. */
-export async function searchStudios(query: string): Promise<AniListStudio[]> {
+export async function searchStudios(query: string, signal?: AbortSignal): Promise<AniListStudio[]> {
   const trimmed = query.trim();
   if (trimmed.length < 2) return [];
 
@@ -365,7 +387,7 @@ export async function searchStudios(query: string): Promise<AniListStudio[]> {
     const data = await anilistRequest<{ Page: { studios: AniListStudio[] | null } | null }>(
       STUDIO_SEARCH_QUERY,
       { search: trimmed, page: 1, perPage: 8 },
-      { priority: 'high' },
+      { priority: 'high', signal },
     );
     return data.Page?.studios?.filter((studio): studio is AniListStudio => studio !== null) ?? [];
   });
@@ -382,7 +404,15 @@ export async function getStudioMedia(
   sort: string[] = ['POPULARITY_DESC'],
   includeAdult = false,
 ): Promise<Paged<AniListMediaLite> & { studioName: string }> {
-  const key = ['anilist:studio-media', studioId, pageNumber, sort.join(',')].join(':');
+  // includeAdult filters the result below, so it has to be part of the key -
+  // without it a safe-mode result is served to an adult-mode reader and back.
+  const key = [
+    'anilist:studio-media',
+    studioId,
+    pageNumber,
+    sort.join(','),
+    includeAdult ? 'adult' : 'sfw',
+  ].join(':');
 
   return withCache(key, TTL.browse, async () => {
     const data = await anilistRequest<{
@@ -439,6 +469,19 @@ export const discover = {
       includeAdult,
       cacheKey: 'popular-now',
       ttl: TTL.airing,
+    }),
+  /**
+   * F-25. Manga was reachable only by searching for it by name, even though the
+   * entry model, the progress logic and the detail screen all handle chapters -
+   * so the whole half of the catalogue was invisible from Discover.
+   */
+  topManga: (pageNumber = 1, includeAdult = false) =>
+    browse({
+      sort: ['POPULARITY_DESC'],
+      type: 'MANGA',
+      page: pageNumber,
+      includeAdult,
+      cacheKey: 'top-manga',
     }),
   byGenre: (genre: string, pageNumber = 1, includeAdult = false) =>
     browse({

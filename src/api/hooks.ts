@@ -40,14 +40,31 @@ const SECONDS_PER_HOUR = 3600;
 /** Do not retry a request the server already told us not to repeat. */
 function retryPolicy(failureCount: number, error: unknown): boolean {
   if (error instanceof ApiError) {
-    if (error.kind === 'not-found' || error.kind === 'unauthorized' || error.kind === 'offline') {
+    if (
+      error.kind === 'not-found' ||
+      error.kind === 'unauthorized' ||
+      error.kind === 'offline' ||
+      // Superseded by a newer request, or rate limited - retrying either one
+      // just adds load to the thing that is already refusing us.
+      error.kind === 'cancelled' ||
+      error.kind === 'rate-limited'
+    ) {
       return false;
     }
   }
   return failureCount < 2;
 }
 
-/** F-01 requires a 300ms debounce on search input. */
+/**
+ * F-01 requires at least a 300ms debounce on search input.
+ *
+ * The typeahead uses SEARCH_DEBOUNCE_MS instead. 300ms is shorter than the gap
+ * between keystrokes for most people typing a title they are still recalling,
+ * so it produced roughly one search per letter; the extra sixth of a second is
+ * imperceptible and collapses most of them.
+ */
+export const SEARCH_DEBOUNCE_MS = 450;
+
 export function useDebounced<T>(value: T, delayMs = 300): T {
   const [debounced, setDebounced] = useState(value);
   const first = useRef(true);
@@ -97,8 +114,8 @@ export function useSearchResults(query: string, options: SearchOptions = {}) {
     queryKey: ['search-results', trimmed, options, includeAdult],
     enabled: trimmed.length > 0 || hasFilters,
     initialPageParam: 1,
-    queryFn: ({ pageParam }) =>
-      searchMedia({ query: trimmed, page: pageParam as number, includeAdult, ...options }),
+    queryFn: ({ pageParam, signal }) =>
+      searchMedia({ query: trimmed, page: pageParam as number, includeAdult, signal, ...options }),
     getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
     staleTime: STALE.search,
     retry: retryPolicy,
@@ -113,7 +130,27 @@ export function useSearchPreview(query: string, type: 'ANIME' | 'MANGA') {
   return useQuery({
     queryKey: ['search-preview', trimmed, type, includeAdult],
     enabled: trimmed.length >= 2,
-    queryFn: () => searchMedia({ query: trimmed, page: 1, type, includeAdult, sort: ['SEARCH_MATCH', 'POPULARITY_DESC'] }),
+    /*
+     * `signal` is the important part. TanStack aborts the previous query as
+     * soon as the key changes, so the request for "jujuts" is dropped the
+     * moment "jujutsu" arrives - before it has spent a rate-limiter token or
+     * opened a socket. Without it every intermediate spelling completed a full
+     * round trip, which is what exhausted AniList's 30/min budget and then took
+     * search down for everyone until the penalty expired.
+     *
+     * `relax: false` for the same reason: half-typed words match nothing, and
+     * widening them turns one wasted request into several.
+     */
+    queryFn: ({ signal }) =>
+      searchMedia({
+        query: trimmed,
+        page: 1,
+        type,
+        includeAdult,
+        signal,
+        relax: false,
+        sort: ['SEARCH_MATCH', 'POPULARITY_DESC'],
+      }),
     staleTime: STALE.search,
     retry: retryPolicy,
   });
@@ -125,7 +162,8 @@ export function useStudioSearch(query: string) {
   return useQuery({
     queryKey: ['studio-search', trimmed],
     enabled: trimmed.length >= 2,
-    queryFn: () => searchStudios(trimmed),
+    // Same reasoning as useSearchPreview: this fires per keystroke too.
+    queryFn: ({ signal }) => searchStudios(trimmed, signal),
     staleTime: STALE.browse,
     retry: retryPolicy,
   });
@@ -170,7 +208,8 @@ export type DiscoverShelfId =
   | 'popularNow'
   | 'topRated'
   | 'topMovies'
-  | 'airingSoon';
+  | 'airingSoon'
+  | 'topManga';
 
 export function useDiscoverShelf(shelf: DiscoverShelfId) {
   const includeAdult = useSettingsStore((state) => state.settings.showAdult);
@@ -198,13 +237,21 @@ export function useDiscoverShelfBrowse(shelf: DiscoverShelfId | null) {
   });
 }
 
+/**
+ * Paginated, unlike the single-page version this replaces: browsing a genre
+ * dead-ended after the first two dozen titles with no way to see more, which
+ * made "Browse by genre" on Discover look like the whole catalogue held 24
+ * action titles.
+ */
 export function useGenreShelf(genre: string | null) {
   const includeAdult = useSettingsStore((state) => state.settings.showAdult);
 
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: ['genre', genre, includeAdult],
     enabled: genre !== null,
-    queryFn: () => discover.byGenre(genre as string, 1, includeAdult),
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => discover.byGenre(genre as string, pageParam as number, includeAdult),
+    getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
     staleTime: STALE.browse,
     retry: retryPolicy,
   });
@@ -247,8 +294,19 @@ export function useMediaTags() {
 }
 
 /**
+ * A week of global airings runs to several hundred rows; the cap is a runaway
+ * guard, not an expected ceiling.
+ */
+const MAX_AIRING_PAGES = 8;
+
+/**
  * Airing schedule for the next `hours`, used by the home screen and by the
  * local notification scheduler. Cached for an hour per §4.5.2.
+ *
+ * It pages until the window is actually exhausted. Two pages was 100 rows of a
+ * TIME-sorted query, which in a busy season reaches about three days - so a
+ * title airing later in the week was silently missing from "Airing soon" even
+ * though the caller asked for seven days of it.
  */
 export function useAiringWindow(hours = 168) {
   const from = Math.floor(Date.now() / 1000);
@@ -259,10 +317,13 @@ export function useAiringWindow(hours = 168) {
   return useQuery({
     queryKey: ['airing', bucket, hours],
     queryFn: async () => {
-      const first = await getAiringSchedule(from, to, 1);
-      if (!first.hasNextPage) return first.items;
-      const second = await getAiringSchedule(from, to, 2);
-      return [...first.items, ...second.items];
+      const items = [];
+      for (let pageNumber = 1; pageNumber <= MAX_AIRING_PAGES; pageNumber += 1) {
+        const page = await getAiringSchedule(from, to, pageNumber);
+        items.push(...page.items);
+        if (!page.hasNextPage) break;
+      }
+      return items;
     },
     staleTime: STALE.airing,
     retry: retryPolicy,

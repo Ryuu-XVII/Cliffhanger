@@ -1,95 +1,108 @@
 import { useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import type { AiringScheduleItem } from '@/api/anilist';
 import { resolveTitle } from '@/data/titles';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { airingDayLabel, formatCountdown } from '@/utils/time';
-import { radii, spacing } from '@/theme/tokens';
+import { countdownPillLabel, formatClock } from '@/utils/time';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Cover } from '@/ui/Cover';
 import { PressableScale } from '@/ui/PressableScale';
-import { Scrim } from '@/ui/Surfaces';
 import { Text } from '@/ui/Text';
 
 /**
- * F-14 - the airing countdown. It ticks once a minute rather than once a
- * second: the extra precision is invisible and §9 forbids a continuously
- * running ambient animation on Home for battery reasons.
+ * F-14 - one line of the "Airing tonight" schedule: broadcast time, art, the
+ * episode against where you are, and a countdown pill. The next episode to air
+ * is lit in the signal colour; the rest stay quiet. The parent passes `now`,
+ * ticking once a minute - §9 forbids a continuously running animation on Home.
  */
-export function AiringRow({ item }: { item: AiringScheduleItem }) {
+export function AiringRow({
+  item,
+  progress,
+  isNext,
+  isLast,
+  now,
+}: {
+  item: AiringScheduleItem;
+  /** Units the user has logged for this title, when tracked. */
+  progress?: number;
+  isNext: boolean;
+  isLast: boolean;
+  now: Date;
+}) {
   const router = useRouter();
   const { colors } = useTheme();
   const language = useSettingsStore((state) => state.settings.titleLanguage);
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
 
   const media = item.media;
   if (!media) return null;
 
   const title = resolveTitle(media.title, language);
-  const secondsUntil = item.airingAt - Math.floor(now / 1000);
-  const dayLabel = airingDayLabel(item.airingAt, new Date(now));
-  const isToday = dayLabel === 'Today';
+  const pill = countdownPillLabel(item.airingAt, now);
+  const clock = formatClock(item.airingAt);
+  const meta =
+    progress !== undefined
+      ? `Ep ${item.episode} · you're on ${progress}`
+      : `Ep ${item.episode}`;
 
   return (
     <PressableScale
       onPress={() => router.push({ pathname: '/title/[id]', params: { id: String(media.id) } })}
-      scaleTo={0.98}
+      scaleTo={0.985}
       rotateTo={0}
-      radiusFrom={radii.md}
-      radiusTo={radii.lg}
-      accessibilityLabel={`${title}, episode ${item.episode}, airs ${dayLabel} in ${formatCountdown(secondsUntil)}`}
-      style={{
-        height: 92,
-        marginHorizontal: spacing.gutter,
-        marginBottom: spacing.sm,
-        backgroundColor: colors.surfaceContainerLow,
-        overflow: 'hidden',
-      }}
+      radiusFrom={0}
+      accessibilityLabel={`${title}, episode ${item.episode}, airs at ${clock}, ${pill}`}
+      style={[
+        styles.row,
+        isLast ? {} : { borderBottomWidth: 1, borderBottomColor: colors.surfaceContainerHighest },
+      ]}
     >
-      <View style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: '52%' }}>
-        <Cover uri={media.bannerImage ?? media.coverImage?.large ?? null} radius={0} />
-        <Scrim
-          height="100%"
-          from="rgba(18,18,20,1)"
-          to="rgba(18,18,20,0)"
-          style={{ top: 0, bottom: 0, height: undefined, width: '70%', right: undefined }}
-        />
-      </View>
+      <Text variant="monoLg" colour={isNext ? colors.primary : colors.onSurfaceVariant}>
+        {clock}
+      </Text>
 
-      <View style={{ flex: 1, justifyContent: 'space-between', padding: spacing.md }}>
-        <View
-          style={{
-            alignSelf: 'flex-start',
-            paddingHorizontal: spacing.sm,
-            paddingVertical: 3,
-            borderRadius: radii.sm,
-            backgroundColor: isToday ? colors.tertiaryContainer : colors.secondaryContainer,
-          }}
-        >
-          <Text
-            variant="labelSm"
-            uppercase
-            colour={isToday ? colors.onTertiaryContainer : colors.onSecondaryContainer}
-          >
-            {dayLabel}
-          </Text>
-        </View>
+      <Cover uri={media.coverImage?.large ?? media.coverImage?.medium ?? null} width={46} height={64} radius={12} />
 
-        <Text variant="bodyMd" numberOfLines={1} style={{ maxWidth: '78%' }}>
-          {`${title} · Ep ${item.episode}`}
+      <View style={styles.meta}>
+        <Text variant="titleMd" numberOfLines={1}>
+          {title}
+        </Text>
+        <Text variant="bodySm" colour="onSurfaceVariant" numberOfLines={1}>
+          {meta}
         </Text>
       </View>
 
-      <View style={{ position: 'absolute', right: spacing.md, top: 0, bottom: 0, justifyContent: 'center' }}>
-        <Text variant="headlineMd">{formatCountdown(secondsUntil)}</Text>
+      <View
+        style={[
+          styles.pill,
+          { backgroundColor: isNext ? colors.primary : colors.surfaceContainerHigh },
+        ]}
+      >
+        <Text
+          variant="mono"
+          uppercase
+          colour={isNext ? colors.onPrimary : colors.onSurfaceVariant}
+          style={{ letterSpacing: 0.44 }}
+        >
+          {pill}
+        </Text>
       </View>
     </PressableScale>
   );
 }
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 14,
+  },
+  meta: { flex: 1, gap: 3 },
+  pill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
+  },
+});

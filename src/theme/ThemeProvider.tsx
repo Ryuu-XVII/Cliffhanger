@@ -22,7 +22,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<Theme>(() => {
     const isOled = themeId === 'oled';
     const base = isOled ? oledPalette : palette;
-    const accent = accents[accentId] ?? accents.amethyst;
+    // Installs from before the redesign may still hold a retired accent id.
+    const accent = accents[accentId] ?? accents.signal;
     const colors: Palette = { ...base, ...accent, surfaceTint: accent.primary };
 
     const type = Object.fromEntries(

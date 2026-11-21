@@ -1,3 +1,4 @@
+import { ApiError } from './errors';
 import { readJson, writeJson, kv } from './kv';
 
 /**
@@ -73,10 +74,16 @@ export function cacheEvictExpired(): number {
 /**
  * Read-through helper. Returns cached data when fresh, otherwise fetches; on a
  * network failure it degrades to stale cache rather than throwing (§4.5.4).
+ *
+ * `ttlMs` may be a function of the fetched value, because some tiers are only
+ * knowable after the fetch - a FINISHED series can be cached for thirty days,
+ * a still-airing one for seven. Re-stamping the key from inside the fetcher
+ * does not work: this helper writes the envelope again afterwards and would
+ * overwrite the longer TTL with the shorter one it was handed.
  */
 export async function withCache<T>(
   key: string,
-  ttlMs: number,
+  ttlMs: number | ((data: T) => number),
   fetcher: () => Promise<T>,
 ): Promise<T> {
   const fresh = cacheGet<T>(key);
@@ -84,9 +91,12 @@ export async function withCache<T>(
 
   try {
     const data = await fetcher();
-    cacheSet(key, data, ttlMs);
+    cacheSet(key, data, typeof ttlMs === 'function' ? ttlMs(data) : ttlMs);
     return data;
   } catch (error) {
+    // A cancelled request is not a failed one, and must not be papered over
+    // with stale data: the caller that replaced it owns the screen now.
+    if (error instanceof ApiError && error.kind === 'cancelled') throw error;
     const stale = cacheGetStale<T>(key);
     if (stale) return stale.data;
     throw error;

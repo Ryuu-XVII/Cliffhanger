@@ -1,6 +1,7 @@
 import * as Linking from 'expo-linking';
+import { router } from 'expo-router';
 
-import { applyAuthUrl } from './auth';
+import { applyAuthUrl, isRecoveryUrl } from './auth';
 import { toast } from '@/stores/toastStore';
 
 /**
@@ -24,9 +25,18 @@ import { toast } from '@/stores/toastStore';
 export function initAuthLinking(): () => void {
   const handle = (url: string | null) => {
     if (!url || !url.includes('auth-callback')) return;
+    const recovery = isRecoveryUrl(url);
     applyAuthUrl(url)
       .then((applied) => {
-        if (applied) toast.success('Signed in');
+        if (!applied) return;
+        if (recovery) {
+          // A recovery link only grants a session; the point of it is setting a
+          // new password, so take the user to the one screen that can.
+          toast.show('Choose a new password to finish resetting it', 'success');
+          router.push({ pathname: '/settings/account', params: { recover: '1' } });
+          return;
+        }
+        toast.success('Signed in');
       })
       .catch(() => {
         toast.error('That sign-in link did not work. Try again from the app.');

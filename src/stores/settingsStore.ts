@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 import { readJson, writeJson } from '@/api/kv';
 import { scheduleAutoSync } from '@/data/autoSync';
-import { localStore } from '@/data/localStore';
+import { isGuestUid, localStore } from '@/data/localStore';
 import { DEFAULT_SETTINGS, type UserSettings } from '@/data/models';
 import { enqueue } from '@/data/syncQueue';
 import { useLibraryStore } from './libraryStore';
@@ -108,7 +108,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     // A guest's local-only uid has nothing to push to (sync.ts skips it the
     // same way); a real account's flip needs to reach the backend so a later
     // pull does not restore the old 'romaji' value.
-    if (migrated && !uid.startsWith('local-')) {
+    if (migrated && !isGuestUid(uid)) {
       enqueue(uid, { key: 'settings', type: 'settings.update', payload: settings });
       scheduleAutoSync(() => void useLibraryStore.getState().sync());
     }
@@ -121,8 +121,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const uid = get().uid;
     if (uid) {
       localStore.writeSettings(uid, next);
-      enqueue(uid, { key: 'settings', type: 'settings.update', payload: next });
-      scheduleAutoSync(() => void useLibraryStore.getState().sync());
+      // Same rule as the library store: a guest uid has nothing to push to, so
+      // queueing here would only inflate a pending count that can never clear.
+      if (!isGuestUid(uid)) {
+        enqueue(uid, { key: 'settings', type: 'settings.update', payload: next });
+        scheduleAutoSync(() => void useLibraryStore.getState().sync());
+      }
     }
   },
 

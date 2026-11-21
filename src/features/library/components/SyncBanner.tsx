@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Pressable, View } from 'react-native';
-import NetInfo from '@react-native-community/netinfo';
 
+import { useOnline } from '@/api/useOnline';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -25,14 +25,8 @@ export function SyncBanner() {
   const sync = useLibraryStore((state) => state.sync);
   const { colors } = useTheme();
 
-  const [offline, setOffline] = useState(false);
-
-  useEffect(() => {
-    const unsubscribe = NetInfo.addEventListener((state) => {
-      setOffline(state.isConnected !== true);
-    });
-    return unsubscribe;
-  }, []);
+  // Shared with Discover so the two can never disagree about being offline.
+  const offline = !useOnline();
 
   if (conflict) {
     return (
@@ -113,7 +107,7 @@ function Banner({
 
       {actionLabel && onPress ? (
         <Pressable onPress={onPress} hitSlop={8} accessibilityRole="button" accessibilityLabel={actionLabel}>
-          <Text variant="labelSm" colour={colors.primary} uppercase>
+          <Text variant="mono" colour={colors.primary} uppercase>
             {actionLabel}
           </Text>
         </Pressable>

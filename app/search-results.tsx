@@ -123,7 +123,7 @@ export default function SearchResultsScreen() {
               accessibilityRole="button"
               accessibilityLabel="Edit search filters"
             >
-              <Text variant="labelLg" colour={colors.primary} uppercase>
+              <Text variant="mono" colour={colors.primary} uppercase>
                 Edit
               </Text>
             </Pressable>
@@ -198,3 +198,7 @@ export default function SearchResultsScreen() {
     </Screen>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

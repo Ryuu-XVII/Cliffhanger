@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, View } from 'react-native';
 
-import { hairline, spacing } from '@/theme/tokens';
+import { spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Text } from './Text';
 
@@ -34,10 +34,11 @@ export function Row({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        padding: spacing.md,
+        paddingVertical: spacing.md,
+        paddingHorizontal: spacing.md + 2,
         backgroundColor: colors.surfaceContainerLow,
         borderBottomWidth: 1,
-        borderBottomColor: hairline,
+        borderBottomColor: colors.surfaceContainerHighest,
         // Row is used interchangeably for navigation and plain info display -
         // without a visual cue, an info-only row (no onPress) sitting next to
         // tappable ones in the same list reads as a broken link rather than
@@ -45,10 +46,10 @@ export function Row({
         opacity: onPress ? 1 : 0.55,
       }}
     >
-      <Ionicons name={icon} size={20} color={destructive ? colors.error : colors.primary} />
+      <Ionicons name={icon} size={20} color={destructive ? colors.error : colors.onSurfaceVariant} />
 
       <View style={{ flex: 1, marginLeft: spacing.md }}>
-        <Text variant="bodyMd" colour={destructive ? colors.error : colors.onSurface}>
+        <Text variant="titleMd" colour={destructive ? colors.error : colors.onSurface}>
           {label}
         </Text>
         {hint ? (

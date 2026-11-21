@@ -1,10 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
+// The themed Input forwards its ref to the underlying TextInput.
+import type { TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useDebounced, useGenres, useMediaTags, useSearchPreview, useStudioSearch } from '@/api/hooks';
+import {
+  SEARCH_DEBOUNCE_MS,
+  useDebounced,
+  useGenres,
+  useMediaTags,
+  useSearchPreview,
+  useStudioSearch,
+} from '@/api/hooks';
+import { describeError } from '@/api/errors';
 import { readJson, writeJson } from '@/api/kv';
 import { resolveTitle } from '@/data/titles';
 import {
@@ -42,8 +52,10 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { toast } from '@/stores/toastStore';
 import { hairline, radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { Input } from '@/ui/Input';
 import { Button } from '@/ui/Button';
 import { Chip, TriChip } from '@/ui/Chip';
+import { Collapsible } from '@/ui/Collapsible';
 import { Cover } from '@/ui/Cover';
 import { Divider } from '@/ui/Surfaces';
 import { Screen } from '@/ui/Screen';
@@ -100,8 +112,8 @@ export default function SearchScreen() {
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveName, setSaveName] = useState('');
 
-  const debounced = useDebounced(query, 300);
-  const debouncedStudioQuery = useDebounced(studioQuery, 300);
+  const debounced = useDebounced(query, SEARCH_DEBOUNCE_MS);
+  const debouncedStudioQuery = useDebounced(studioQuery, SEARCH_DEBOUNCE_MS);
   const genreCollection = useGenres();
   const tagCollection = useMediaTags();
   const studioResults = useStudioSearch(debouncedStudioQuery);
@@ -223,7 +235,8 @@ export default function SearchScreen() {
             flex: 1,
             flexDirection: 'row',
             alignItems: 'center',
-            height: 48,
+            minHeight: 48,
+            paddingVertical: spacing.xs,
             paddingHorizontal: spacing.md,
             borderRadius: radii.full,
             borderWidth: 1,
@@ -233,7 +246,7 @@ export default function SearchScreen() {
           }}
         >
           <Ionicons name="search" size={18} color={colors.onSurfaceVariant} />
-          <TextInput
+          <Input
             ref={inputRef}
             value={query}
             onChangeText={setQuery}
@@ -247,9 +260,6 @@ export default function SearchScreen() {
             style={{
               flex: 1,
               marginLeft: spacing.sm,
-              color: colors.onSurface,
-              fontFamily: 'HankenGrotesk_400Regular',
-              fontSize: 16,
             }}
           />
           {query.length > 0 && !filters.studio ? (
@@ -309,7 +319,7 @@ export default function SearchScreen() {
             style={{ flexDirection: 'row', alignItems: 'center' }}
           >
             <Ionicons name="bookmark-outline" size={15} color={colors.primary} />
-            <Text variant="labelSm" colour={colors.primary} uppercase style={{ marginLeft: 4 }}>
+            <Text variant="mono" colour={colors.primary} uppercase style={{ marginLeft: 4 }}>
               Save
             </Text>
           </Pressable>
@@ -367,7 +377,7 @@ export default function SearchScreen() {
               accessibilityLabel="Clear all filters"
               style={{ justifyContent: 'center', paddingHorizontal: spacing.sm }}
             >
-              <Text variant="labelSm" colour={colors.primary} uppercase>
+              <Text variant="mono" colour={colors.primary} uppercase>
                 Clear all
               </Text>
             </Pressable>
@@ -386,6 +396,17 @@ export default function SearchScreen() {
             <SectionLabel>Top matches</SectionLabel>
             {preview.isLoading ? (
               <ActivityIndicator color={colors.primary} style={{ marginVertical: spacing.md }} />
+            ) : preview.isError ? (
+              /*
+               * A failed lookup is not an empty one. Falling through to "no
+               * quick matches" told the user their title does not exist when
+               * the truth was a dropped connection or a rate limit - and it is
+               * the rate-limited case that most needs saying out loud, because
+               * retrying immediately is exactly the wrong response to it.
+               */
+              <Text variant="bodyMd" colour="onSurfaceVariant" style={{ paddingHorizontal: spacing.gutter }}>
+                {describeError(preview.error).detail}
+              </Text>
             ) : (preview.data?.items.length ?? 0) === 0 ? (
               <Text variant="bodyMd" colour="onSurfaceVariant" style={{ paddingHorizontal: spacing.gutter }}>
                 No quick matches - press Search for the full result set.
@@ -425,6 +446,19 @@ export default function SearchScreen() {
           </View>
         ) : null}
 
+        {/*
+          Every filter lives behind one disclosure. They used to be fifteen
+          always-open sections on a single scroll, so searching for a title by
+          name meant scrolling past all of them - which is what made this screen
+          feel complicated rather than powerful. The active-filter pills above
+          still show what is on, so nothing is hidden, only folded away.
+        */}
+        <Collapsible
+          title="Filters"
+          badge={filterCount}
+          hint="Format, genres, year, sort"
+          defaultOpen={filterCount > 0}
+        >
         {/* Studio */}
         <SectionLabel>Studio</SectionLabel>
         {filters.studio ? (
@@ -826,6 +860,8 @@ export default function SearchScreen() {
           })}
         </ChipRow>
 
+        </Collapsible>
+
         {/* Saved searches and recents */}
         {saved.length > 0 ? (
           <View style={{ marginTop: spacing.lg }}>
@@ -880,7 +916,7 @@ export default function SearchScreen() {
             {recent.length > 0 ? (
               <View style={{ paddingHorizontal: spacing.gutter }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.sm }}>
-                  <Text variant="labelLg" colour="onSurfaceVariant" uppercase style={{ flex: 1 }}>
+                  <Text variant="mono" colour="onSurfaceVariant" uppercase style={{ flex: 1 }}>
                     Recent
                   </Text>
                   <Pressable
@@ -892,7 +928,7 @@ export default function SearchScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Clear recent searches"
                   >
-                    <Text variant="labelSm" colour={colors.primary} uppercase>
+                    <Text variant="mono" colour={colors.primary} uppercase>
                       Clear
                     </Text>
                   </Pressable>
@@ -962,7 +998,8 @@ export default function SearchScreen() {
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            height: 48,
+            minHeight: 48,
+            paddingVertical: spacing.xs,
             paddingHorizontal: spacing.md,
             borderRadius: radii.full,
             borderWidth: 1,
@@ -971,7 +1008,7 @@ export default function SearchScreen() {
             marginBottom: spacing.lg,
           }}
         >
-          <TextInput
+          <Input
             value={saveName}
             onChangeText={setSaveName}
             onSubmitEditing={commitSave}
@@ -984,9 +1021,6 @@ export default function SearchScreen() {
             style={{
               flex: 1,
               paddingVertical: 0,
-              color: colors.onSurface,
-              fontFamily: 'HankenGrotesk_400Regular',
-              fontSize: 16,
             }}
           />
         </View>
@@ -1001,7 +1035,7 @@ export default function SearchScreen() {
 function SectionLabel({ children, hint }: { children: React.ReactNode; hint?: string }) {
   return (
     <View style={{ marginHorizontal: spacing.gutter, marginTop: spacing.md, marginBottom: spacing.sm }}>
-      <Text variant="labelLg" colour="onSurfaceVariant" uppercase>
+      <Text variant="mono" colour="onSurfaceVariant" uppercase>
         {children}
       </Text>
       {hint ? (
@@ -1072,7 +1106,8 @@ function YearField({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        height: 48,
+        minHeight: 48,
+        paddingVertical: spacing.xs,
         paddingHorizontal: spacing.md,
         borderRadius: radii.full,
         borderWidth: 1,
@@ -1083,7 +1118,7 @@ function YearField({
       <Text variant="labelSm" colour="onSurfaceVariant" style={{ marginRight: spacing.sm }}>
         {label}
       </Text>
-      <TextInput
+      <Input
         value={text}
         onChangeText={(next) => {
           const digits = next.replace(/\D/g, '').slice(0, 4);
@@ -1099,8 +1134,6 @@ function YearField({
         style={{
           flex: 1,
           paddingVertical: 0,
-          color: colors.onSurface,
-          fontFamily: 'HankenGrotesk_400Regular',
           fontSize: 15,
         }}
       />
@@ -1127,7 +1160,8 @@ function SearchField({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        height: 48,
+        minHeight: 48,
+        paddingVertical: spacing.xs,
         paddingHorizontal: spacing.md,
         borderRadius: radii.full,
         borderWidth: 1,
@@ -1136,7 +1170,7 @@ function SearchField({
       }}
     >
       <Ionicons name={icon} size={17} color={colors.onSurfaceVariant} />
-      <TextInput
+      <Input
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
@@ -1147,8 +1181,6 @@ function SearchField({
           flex: 1,
           marginLeft: spacing.sm,
           paddingVertical: 0,
-          color: colors.onSurface,
-          fontFamily: 'HankenGrotesk_400Regular',
           fontSize: 15,
         }}
       />
@@ -1160,3 +1192,7 @@ function SearchField({
     </View>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

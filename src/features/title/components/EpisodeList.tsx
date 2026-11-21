@@ -100,8 +100,10 @@ export function EpisodeList({
               marginHorizontal: spacing.gutter,
               marginBottom: spacing.sm,
               padding: spacing.md,
-              borderRadius: radii.md,
+              borderRadius: radii.lg,
               backgroundColor: colors.surfaceContainerLow,
+              borderWidth: 1,
+              borderColor: colors.surfaceContainerHighest,
               borderLeftWidth: upNext ? 3 : 0,
               borderLeftColor: colors.primary,
               opacity: future ? 0.55 : 1,
@@ -145,7 +147,7 @@ export function EpisodeList({
           accessibilityLabel={`Show more episodes, ${count - limit} remaining`}
           style={{ paddingVertical: spacing.md, alignItems: 'center' }}
         >
-          <Text variant="labelLg" colour={colors.primary} uppercase>
+          <Text variant="mono" colour={colors.primary} uppercase>
             {`Show ${Math.min(PAGE_MORE, count - limit)} more`}
           </Text>
         </Pressable>

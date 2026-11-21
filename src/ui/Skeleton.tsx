@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View, type DimensionValue, type ViewStyle } from 'react-native';
+import { View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -23,13 +23,33 @@ export function Skeleton({
   height,
   radius = radii.DEFAULT,
   style,
+  animated = true,
 }: {
   width?: DimensionValue;
   height: number;
   radius?: number;
   style?: ViewStyle;
+  animated?: boolean;
 }) {
   const { colors } = useTheme();
+  const shape: ViewStyle = {
+    width: width ?? '100%',
+    height,
+    borderRadius: radius,
+    backgroundColor: colors.surfaceContainerHigh,
+  };
+
+  if (animated) return <PulsingSkeleton style={[shape, style]} />;
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[shape, style, { opacity: 0.48 }]}
+    />
+  );
+}
+
+function PulsingSkeleton({ style }: { style: StyleProp<ViewStyle> }) {
   const reduced = useReducedMotion();
   const pulse = useSharedValue(0.5);
 
@@ -47,33 +67,24 @@ export function Skeleton({
     return () => cancelAnimation(pulse);
   }, [reduced, pulse]);
 
-  const animated = useAnimatedStyle(() => ({ opacity: 0.35 + pulse.value * 0.25 }));
+  const pulseStyle = useAnimatedStyle(() => ({ opacity: 0.35 + pulse.value * 0.25 }));
 
   return (
     <Animated.View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[
-        {
-          width: width ?? '100%',
-          height,
-          borderRadius: radius,
-          backgroundColor: colors.surfaceContainerHigh,
-        },
-        style ?? {},
-        animated,
-      ]}
+      style={[style, pulseStyle]}
     />
   );
 }
 
 /** Matches the 2:3 library card so the swap from skeleton to art is seamless. */
-export function SkeletonCard({ width }: { width: number }) {
+export function SkeletonCard({ width, animated = true }: { width: number; animated?: boolean }) {
   return (
     <View style={{ width }}>
-      <Skeleton width={width} height={width * 1.5} radius={radii.md} />
-      <Skeleton height={14} style={{ marginTop: spacing.sm }} />
-      <Skeleton width={width * 0.6} height={12} style={{ marginTop: spacing.xs }} />
+      <Skeleton width={width} height={width * 1.5} radius={radii.md} animated={animated} />
+      <Skeleton height={14} style={{ marginTop: spacing.sm }} animated={animated} />
+      <Skeleton width={width * 0.6} height={12} style={{ marginTop: spacing.xs }} animated={animated} />
     </View>
   );
 }

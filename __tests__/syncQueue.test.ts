@@ -31,14 +31,31 @@ describe('offline write queue', () => {
 
   it('drops an op once it lands', () => {
     enqueue(UID, { key: 'entry:1', type: 'entry.upsert', payload: 1 });
-    removeOp(UID, 'entry:1');
+    removeOp(UID, readQueue(UID)[0]!);
     expect(pendingCount(UID)).toBe(0);
   });
 
   it('surfaces an op that keeps failing instead of retrying forever', () => {
     enqueue(UID, { key: 'entry:1', type: 'entry.upsert', payload: 1 });
-    for (let attempt = 0; attempt < 5; attempt += 1) markFailed(UID, 'entry:1', 'boom');
+    const op = readQueue(UID)[0]!;
+    for (let attempt = 0; attempt < 5; attempt += 1) markFailed(UID, op, 'boom');
     expect(stuckOps(UID)).toHaveLength(1);
     expect(readQueue(UID)[0]?.lastError).toBe('boom');
+  });
+
+  it('keeps a replacement when an older upload succeeds or fails in the same millisecond', () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(100);
+    try {
+      enqueue(UID, { key: 'entry:1', type: 'entry.upsert', payload: 1 });
+      const inFlight = readQueue(UID)[0]!;
+      enqueue(UID, { key: 'entry:1', type: 'entry.upsert', payload: 2 });
+
+      markFailed(UID, inFlight, 'boom');
+      removeOp(UID, inFlight);
+
+      expect(readQueue(UID)).toEqual([expect.objectContaining({ payload: 2, attempts: 0 })]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

@@ -22,6 +22,8 @@ export interface ChipProps {
   compact?: boolean;
   style?: ViewStyle;
   accessibilityLabel?: string;
+  haptic?: boolean;
+  nativeFeedback?: boolean;
 }
 
 /**
@@ -36,18 +38,20 @@ export function Chip({
   compact = false,
   style,
   accessibilityLabel,
+  haptic,
+  nativeFeedback,
 }: ChipProps) {
   const { colors } = useTheme();
 
   function resolveForeground(): string {
     if (!selected) return tint ?? colors.onSurfaceVariant;
     if (tint) return colors.onSurface;
-    return colors.onPrimaryContainer;
+    return colors.inverseOnSurface;
   }
 
   const background = selected
-    ? (tint ?? colors.primaryContainer)
-    : 'rgba(255,255,255,0.06)';
+    ? (tint ?? colors.inverseSurface)
+    : colors.surfaceContainerHigh;
   const foreground = resolveForeground();
 
   const body = (
@@ -79,6 +83,8 @@ export function Chip({
   return (
     <PressableScale
       onPress={onPress}
+      haptic={haptic}
+      nativeFeedback={nativeFeedback}
       scaleTo={0.94}
       rotateTo={0}
       accessibilityRole="button"
@@ -117,13 +123,13 @@ export function TriChip({
   const { colors } = useTheme();
 
   const backgrounds: Record<TriChipState, string> = {
-    neutral: 'rgba(255,255,255,0.06)',
-    included: colors.primaryContainer,
+    neutral: colors.surfaceContainerHigh,
+    included: colors.inverseSurface,
     excluded: colors.errorContainer,
   };
   const foregrounds: Record<TriChipState, string> = {
     neutral: colors.onSurfaceVariant,
-    included: colors.onPrimaryContainer,
+    included: colors.inverseOnSurface,
     excluded: colors.onErrorContainer,
   };
   const stateSuffixes: Record<TriChipState, string> = {

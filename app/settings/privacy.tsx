@@ -121,7 +121,7 @@ export default function PrivacyScreen() {
 
 function Heading({ children }: { children: React.ReactNode }) {
   return (
-    <Text variant="labelLg" colour="onSurfaceVariant" uppercase style={{ marginTop: spacing.xl, marginBottom: spacing.sm }}>
+    <Text variant="mono" colour="onSurfaceVariant" uppercase style={{ marginTop: spacing.xl, marginBottom: spacing.sm }}>
       {children}
     </Text>
   );
@@ -134,3 +134,7 @@ function Para({ children }: { children: React.ReactNode }) {
     </Text>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

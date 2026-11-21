@@ -5,7 +5,7 @@ import {
 } from '@/api/anilist';
 import { isOnline } from '@/api/http';
 import { timestampToFuzzyDate } from '@/utils/time';
-import { localStore } from './localStore';
+import { isGuestUid, localStore } from './localStore';
 import type { CustomList, LibraryEntry, UserSettings } from './models';
 import * as remote from './remote';
 import { toAniListStatus } from './transforms';
@@ -19,7 +19,7 @@ import {
 } from './syncQueue';
 
 /**
- * Drains the offline write queue, then pulls anything newer from Firestore.
+ * Drains the offline write queue, then pulls anything newer from Supabase.
  *
  * Conflict strategy (§6.3 F-23): last write wins, decided by `updatedAt`, and a
  * conflict is *reported* rather than swallowed so the UI can warn the user.
@@ -40,23 +40,24 @@ export interface Conflict {
   winner: 'local' | 'remote';
 }
 
-let running: Promise<SyncResult> | null = null;
+const running = new Map<string, Promise<SyncResult>>();
 
-/** Single-flight: concurrent triggers share one pass. */
+/** Concurrent triggers for the same account share one pass. */
 export function syncNow(uid: string): Promise<SyncResult> {
-  if (running) return running;
-  running = run(uid).finally(() => {
-    running = null;
+  const existing = running.get(uid);
+  if (existing) return existing;
+  const pass = run(uid).finally(() => {
+    running.delete(uid);
   });
-  return running;
+  running.set(uid, pass);
+  return pass;
 }
 
 async function run(uid: string): Promise<SyncResult> {
   const result: SyncResult = { pushed: 0, pulled: 0, failed: 0, conflicts: [], skipped: null };
-  const hadPendingSettings = readQueue(uid).some((op) => op.type === 'settings.update');
 
   // Guest libraries stay local until Supabase returns a real account id.
-  if (uid.startsWith('local-')) {
+  if (isGuestUid(uid)) {
     result.skipped = 'no-remote';
     return result;
   }
@@ -77,26 +78,33 @@ async function run(uid: string): Promise<SyncResult> {
     }
     try {
       await apply(uid, op);
-      removeOp(uid, op.key);
+      removeOp(uid, op);
       result.pushed += 1;
     } catch (error) {
-      markFailed(uid, op.key, error instanceof Error ? error.message : String(error));
+      markFailed(uid, op, error instanceof Error ? error.message : String(error));
       result.failed += 1;
     }
   }
 
-  const meta = localStore.readMeta(uid);
-  const remoteEntries = await remote.pullEntries(uid, meta.lastRemoteUpdatedAt);
-  // Read local state only now, after the network await - a user edit made
-  // while pullEntries was in flight must not be clobbered by a stale snapshot
-  // taken before that edit happened. No await follows until the write below,
-  // so nothing can slip in between the read and the write.
+  const { entries: remoteEntries, lists: remoteLists, authoritative } = await remote.pullLibrary(uid);
+  // Re-read the queue after the fetch. An add, edit, or delete made while a
+  // request was in flight belongs to the next pass.
+  const pending = new Set(readQueue(uid).map((op) => op.key));
   const local = localStore.readEntries(uid);
-  let newestRemote = meta.lastRemoteUpdatedAt ?? 0;
+  // Only the authenticated snapshot can establish that an omitted title was deleted.
+  if (authoritative) {
+    const remoteIds = new Set(remoteEntries.map((entry) => String(entry.anilistId)));
+    for (const localKey of Object.keys(local)) {
+      if (!remoteIds.has(localKey) && !pending.has(`entry:${localKey}`)) {
+        delete local[localKey];
+        result.pulled += 1;
+      }
+    }
+  }
 
   for (const incoming of remoteEntries) {
-    newestRemote = Math.max(newestRemote, incoming.updatedAt ?? 0);
     const localKey = String(incoming.anilistId);
+    if (pending.has(`entry:${localKey}`)) continue;
     const existing = local[localKey];
 
     if (!existing) {
@@ -121,29 +129,40 @@ async function run(uid: string): Promise<SyncResult> {
     }
   }
 
-  localStore.writeEntries(uid, local);
-
-  const remoteLists = await remote.pullLists(uid);
-  if (remoteLists.length > 0) {
-    const byId = new Map<string, CustomList>(
-      localStore.readLists(uid).map((list) => [list.id, list]),
-    );
-    for (const list of remoteLists) if (!byId.has(list.id)) byId.set(list.id, list);
-    localStore.writeLists(uid, Array.from(byId.values()));
+  const localLists = new Map(localStore.readLists(uid).map((list) => [list.id, list]));
+  const lists = new Map(authoritative ? [] : localLists);
+  for (const list of remoteLists) lists.set(list.id, list);
+  for (const op of pending) {
+    if (!op.startsWith('list:')) continue;
+    const id = op.slice('list:'.length);
+    const localList = localLists.get(id);
+    if (localList) lists.set(id, localList);
+    else lists.delete(id);
   }
+  if (authoritative) {
+    for (const [key, entry] of Object.entries(local)) {
+      const memberships = entry.customListIds ?? [];
+      const customListIds = memberships.filter((id) => lists.has(id));
+      if (customListIds.length !== memberships.length) {
+        local[key] = { ...entry, customListIds };
+      }
+    }
+  }
+  localStore.writeEntries(uid, local);
+  localStore.writeLists(uid, [...lists.values()].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt));
 
   // Restore account preferences on a new device, but never overwrite a local
   // settings edit that is still waiting to upload.
   const remoteProfile = await remote.pullProfile(uid);
-  if (remoteProfile?.settings && !hadPendingSettings) {
-    const settings = { ...useSettingsStore.getState().settings, ...remoteProfile.settings };
-    useSettingsStore.getState().replace(settings);
+  const settingsStore = useSettingsStore.getState();
+  if (
+    remoteProfile?.settings && settingsStore.uid === uid &&
+    !readQueue(uid).some((op) => op.type === 'settings.update')
+  ) {
+    settingsStore.replace({ ...settingsStore.settings, ...remoteProfile.settings });
   }
 
-  localStore.writeMeta(uid, {
-    lastSyncedAt: Date.now(),
-    lastRemoteUpdatedAt: newestRemote || null,
-  });
+  localStore.writeMeta(uid, { lastSyncedAt: Date.now() });
 
   return result;
 }

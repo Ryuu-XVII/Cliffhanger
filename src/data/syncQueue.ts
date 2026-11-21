@@ -34,6 +34,7 @@ export interface SyncOp {
 }
 
 const QUEUE_KEY = (uid: string): string => `sync:${uid}:queue`;
+let lastQueuedAt = 0;
 
 export function readQueue(uid: string): SyncOp[] {
   return readJson<SyncOp[]>(QUEUE_KEY(uid)) ?? [];
@@ -44,21 +45,48 @@ function writeQueue(uid: string, ops: SyncOp[]): void {
 }
 
 export function enqueue(uid: string, op: Omit<SyncOp, 'queuedAt' | 'attempts' | 'lastError'>): void {
-  const queue = readQueue(uid).filter((existing) => existing.key !== op.key);
-  queue.push({ ...op, queuedAt: Date.now(), attempts: 0, lastError: null });
+  enqueueMany(uid, [op]);
+}
+
+/**
+ * Coalesces a batch into the queue with a single read and a single write.
+ * Enqueuing one at a time is O(n^2) over the whole queue, which is what made a
+ * large AniList import stall - it rewrote every pending op once per row.
+ */
+export function enqueueMany(
+  uid: string,
+  ops: Array<Omit<SyncOp, 'queuedAt' | 'attempts' | 'lastError'>>,
+): void {
+  if (ops.length === 0) return;
+  const incoming = new Map(ops.map((op) => [op.key, op]));
+  const previous = readQueue(uid);
+  // Two edits can share the same millisecond. The queue timestamp also identifies
+  // the version being uploaded, so it must advance when an op is replaced.
+  const newest = previous.reduce((time, op) => Math.max(time, op.queuedAt), lastQueuedAt);
+  const queuedAt = (lastQueuedAt = Math.max(Date.now(), newest + 1));
+  const queue = previous.filter((existing) => !incoming.has(existing.key));
+  for (const op of incoming.values()) {
+    queue.push({ ...op, queuedAt, attempts: 0, lastError: null });
+  }
   writeQueue(uid, queue);
 }
 
-export function removeOp(uid: string, key: string): void {
+type OpVersion = Pick<SyncOp, 'key' | 'queuedAt'>;
+
+function sameVersion(op: SyncOp, version: OpVersion): boolean {
+  return op.key === version.key && op.queuedAt === version.queuedAt;
+}
+
+export function removeOp(uid: string, version: OpVersion): void {
   writeQueue(
     uid,
-    readQueue(uid).filter((op) => op.key !== key),
+    readQueue(uid).filter((op) => !sameVersion(op, version)),
   );
 }
 
-export function markFailed(uid: string, key: string, error: string): void {
+export function markFailed(uid: string, version: OpVersion, error: string): void {
   const queue = readQueue(uid).map((op) =>
-    op.key === key ? { ...op, attempts: op.attempts + 1, lastError: error } : op,
+    sameVersion(op, version) ? { ...op, attempts: op.attempts + 1, lastError: error } : op,
   );
   writeQueue(uid, queue);
 }

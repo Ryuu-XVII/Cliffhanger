@@ -1,11 +1,16 @@
 import NetInfo from '@react-native-community/netinfo';
 import {
-  HankenGrotesk_400Regular,
-  HankenGrotesk_500Medium,
-  HankenGrotesk_600SemiBold,
-  HankenGrotesk_700Bold,
-} from '@expo-google-fonts/hanken-grotesk';
-import { Syne_600SemiBold, Syne_700Bold, Syne_800ExtraBold } from '@expo-google-fonts/syne';
+  Fraunces_400Regular,
+  Fraunces_400Regular_Italic,
+  Fraunces_600SemiBold,
+} from '@expo-google-fonts/fraunces';
+import {
+  Geist_400Regular,
+  Geist_500Medium,
+  Geist_600SemiBold,
+  Geist_700Bold,
+} from '@expo-google-fonts/geist';
+import { GeistMono_400Regular, GeistMono_500Medium } from '@expo-google-fonts/geist-mono';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
@@ -20,6 +25,7 @@ import { ApiError } from '@/api/errors';
 import { setOnline } from '@/api/http';
 import { cacheEvictExpired } from '@/api/cache';
 import { initAuthLinking } from '@/data/authLinking';
+import { QuickAddSheet } from '@/features/catalogue/quickAdd';
 import { CelebrationHost } from '@/features/progress/CelebrationHost';
 import {
   maybeSyncAiringNotifications,
@@ -29,6 +35,7 @@ import { flushCrashReports, installCrashReporter } from '@/observability/crashRe
 import { useAuthStore } from '@/stores/authStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useReducedMotion } from '@/motion/useReducedMotion';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { palette } from '@/theme/tokens';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
@@ -92,18 +99,21 @@ const queryClient = new QueryClient({
 });
 
 export default function RootLayout() {
+  const reducedMotion = useReducedMotion();
   const initialise = useAuthStore((state) => state.initialise);
   const sync = useLibraryStore((state) => state.sync);
   const wasOffline = useRef(false);
 
   const [fontsLoaded, fontError] = useFonts({
-    Syne_600SemiBold,
-    Syne_700Bold,
-    Syne_800ExtraBold,
-    HankenGrotesk_400Regular,
-    HankenGrotesk_500Medium,
-    HankenGrotesk_600SemiBold,
-    HankenGrotesk_700Bold,
+    Fraunces_400Regular,
+    Fraunces_400Regular_Italic,
+    Fraunces_600SemiBold,
+    Geist_400Regular,
+    Geist_500Medium,
+    Geist_600SemiBold,
+    Geist_700Bold,
+    GeistMono_400Regular,
+    GeistMono_500Medium,
   });
 
   useEffect(() => {
@@ -166,11 +176,11 @@ export default function RootLayout() {
   }, [fontsLoaded, fontError]);
 
   if (!fontsLoaded && !fontError) {
-    return <View style={{ flex: 1, backgroundColor: palette.oledBlack }} />;
+    return <View style={{ flex: 1, backgroundColor: palette.background }} />;
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: palette.oledBlack }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: palette.background }}>
       {/* Outside every provider: a provider itself throwing is exactly the case
           that used to blank the app, and the fallback reads no context. */}
       <ErrorBoundary boundary="root">
@@ -181,14 +191,14 @@ export default function RootLayout() {
               <Stack
                 screenOptions={{
                   headerShown: false,
-                  animation: DEFAULT_STACK_ANIMATION,
+                  animation: reducedMotion ? 'none' : DEFAULT_STACK_ANIMATION,
                   freezeOnBlur: true,
                   contentStyle: { backgroundColor: palette.background },
                 }}
               >
                 <Stack.Screen name="index" options={{ animation: 'none' }} />
-                <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
-                <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+                <Stack.Screen name="onboarding" options={{ animation: reducedMotion ? 'none' : 'fade' }} />
+                <Stack.Screen name="(tabs)" options={{ animation: reducedMotion ? 'none' : 'fade' }} />
                 {/* Native screen progress events recurse through Reanimated while
                     the detail screen mounts on Android/Fabric. */}
                 <Stack.Screen name="title/[id]" options={{ animation: 'none' }} />
@@ -199,14 +209,14 @@ export default function RootLayout() {
                     // Both from-bottom variants still move the Android Window
                     // physically, same failure mode as slide_from_right above -
                     // plain fade on Android, the nicer slide-up kept for iOS.
-                    animation: Platform.OS === 'ios' ? 'slide_from_bottom' : 'fade',
+                    animation: reducedMotion ? 'none' : Platform.OS === 'ios' ? 'slide_from_bottom' : 'fade',
                   }}
                 />
                 <Stack.Screen
                   name="search"
                   options={{
                     presentation: MODAL_PRESENTATION,
-                    animation: Platform.OS === 'ios' ? 'fade_from_bottom' : 'fade',
+                    animation: reducedMotion ? 'none' : Platform.OS === 'ios' ? 'fade_from_bottom' : 'fade',
                   }}
                 />
                 <Stack.Screen name="season" />
@@ -217,6 +227,8 @@ export default function RootLayout() {
 
               <Toaster />
               <CelebrationHost />
+              {/* One instance for the whole app; cards only raise it. */}
+              <QuickAddSheet />
             </ThemeProvider>
           </QueryClientProvider>
         </SafeAreaProvider>

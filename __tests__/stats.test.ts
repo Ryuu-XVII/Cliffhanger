@@ -74,6 +74,42 @@ describe('library stats', () => {
     expect(stats.genreBreakdown[0]?.count).toBe(2);
   });
 
+  /*
+   * Manga became reachable outside search (F-25), which made this visible: a
+   * chapter was being counted as a 24-minute episode, so a manga reader's
+   * "days watched" was time they never spent watching anything.
+   */
+  it('counts manga as chapters and keeps it out of the watch time', () => {
+    const stats = computeStats([
+      entry({ anilistId: 1, progress: 10 }),
+      entry({
+        anilistId: 2,
+        mediaType: 'MANGA',
+        progress: 40,
+        snapshot: { ...entry({}).snapshot, totalEpisodes: null, totalChapters: 100 },
+      }),
+    ]);
+
+    expect(stats.episodesWatched).toBe(10);
+    expect(stats.chaptersRead).toBe(40);
+    expect(stats.minutesWatched).toBe(10 * 24);
+  });
+
+  it('counts a manga reread as a full extra pass through its chapters', () => {
+    const stats = computeStats([
+      entry({
+        anilistId: 1,
+        mediaType: 'MANGA',
+        progress: 100,
+        rewatches: 1,
+        snapshot: { ...entry({}).snapshot, totalEpisodes: null, totalChapters: 100 },
+      }),
+    ]);
+
+    expect(stats.chaptersRead).toBe(200);
+    expect(stats.minutesWatched).toBe(0);
+  });
+
   it('uses a film runtime for movies', () => {
     const stats = computeStats([
       entry({

@@ -65,22 +65,24 @@ export function SegmentedTabs<T extends string>({
             accessibilityState={{ selected }}
             style={{
               borderRadius: radii.full,
-              paddingVertical: spacing.sm + 4,
-              paddingHorizontal: spacing.md + 4,
-              backgroundColor: selected ? colors.surfaceContainerHighest : 'transparent',
+              paddingVertical: spacing.sm + 2,
+              paddingHorizontal: spacing.md + 2,
+              backgroundColor: selected ? colors.inverseSurface : colors.surfaceContainerLow,
+              borderWidth: 1,
+              borderColor: selected ? colors.inverseSurface : colors.surfaceContainerHighest,
             }}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Text
-                variant="headlineSm"
-                colour={selected ? colors.primary : colors.onSurfaceVariant}
+                variant="labelLg"
+                colour={selected ? colors.inverseOnSurface : colors.onSurfaceVariant}
               >
                 {option.label}
               </Text>
               {option.badge !== undefined && option.badge > 0 ? (
                 <Text
-                  variant="labelSm"
-                  colour={selected ? colors.primary : colors.outline}
+                  variant="mono"
+                  colour={selected ? colors.inverseOnSurface : colors.outline}
                   style={{ marginLeft: spacing.xs + 2 }}
                 >
                   {option.badge}

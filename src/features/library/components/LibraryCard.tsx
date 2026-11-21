@@ -5,6 +5,7 @@ import type { SharedValue } from 'react-native-reanimated';
 
 import type { LibraryEntry } from '@/data/models';
 import { resolveTitle } from '@/data/titles';
+import { openQuickAddForEntry } from '@/features/catalogue/quickAdd';
 import { captureHero } from '@/features/title/hero';
 import { useProgressActions } from '@/features/progress/useProgressActions';
 import { totalUnits, unitNoun } from '@/stores/libraryStore';
@@ -62,18 +63,32 @@ export function LibraryCard({
   return (
     <PressableScale
       onPress={open}
+      // Same gesture as a catalogue card: status, edit and remove without
+      // a round trip through the detail screen.
+      onLongPress={() => openQuickAddForEntry(entry)}
+      delayLongPress={280}
+      /*
+       * A long press is invisible to a screen reader, so the same action is
+       * published as an accessibility action. Without this the quick sheet is
+       * simply unreachable with TalkBack or VoiceOver on.
+       */
+      accessibilityActions={[{ name: 'longpress', label: 'Change list' }]}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'longpress') openQuickAddForEntry(entry);
+      }}
       style={[{ width }, style ?? {}]}
-      radiusFrom={radii.md}
+      radiusFrom={radii.lg}
       radiusTo={radii.lg}
+      rotateTo={0}
       accessibilityLabel={`${title}, ${noun} ${entry.progress}${total ? ` of ${total}` : ''}`}
-      accessibilityHint={`Opens details for ${title}`}
+      accessibilityHint={`Opens details for ${title}. Long press to change its list.`}
     >
       <View ref={coverRef} collapsable={false} style={{ width, height }}>
         <Cover
           uri={entry.snapshot.coverImage}
           width={width}
           height={height}
-          radius={radii.md}
+          radius={radii.lg}
           scrollY={scrollY}
           itemOffset={itemOffset}
         />
@@ -85,7 +100,7 @@ export function LibraryCard({
             left: spacing.sm,
             flexDirection: 'row',
             alignItems: 'center',
-            backgroundColor: 'rgba(0,0,0,0.68)',
+            backgroundColor: 'rgba(14,13,11,0.68)',
             borderRadius: radii.full,
             paddingHorizontal: spacing.sm,
             paddingVertical: 4,
@@ -93,7 +108,8 @@ export function LibraryCard({
         >
           <StatusDot status={entry.status} size={7} />
           <Text
-            variant="labelLg"
+            variant="mono"
+            uppercase
             colour={STATUS_COLOURS[entry.status]}
             style={{ marginLeft: spacing.xs + 2 }}
           >
@@ -115,19 +131,19 @@ export function LibraryCard({
         {total ? (
           <ProgressBar
             value={entry.progress / total}
-            height={3}
+            height={4}
             tint={colors.primary}
-            trackColour="rgba(0,0,0,0.55)"
-            style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}
+            trackColour="rgba(241,233,218,0.2)"
+            style={{ marginTop: spacing.sm }}
             accessibilityLabel={`${Math.round((entry.progress / total) * 100)} percent watched`}
           />
         ) : null}
       </View>
 
-      <Text variant="bodyMd" numberOfLines={1} style={{ marginTop: spacing.sm }}>
+      <Text variant="labelLg" numberOfLines={1} style={{ marginTop: spacing.sm, fontSize: 14 }}>
         {title}
       </Text>
-      <Text variant="labelSm" colour="onSurfaceVariant" numberOfLines={1} style={{ marginTop: 2 }}>
+      <Text variant="mono" uppercase colour="onSurfaceVariant" numberOfLines={1} style={{ marginTop: 4, fontSize: 10.5 }}>
         {entry.snapshot.genres.slice(0, 2).join(' · ') || '—'}
       </Text>
     </PressableScale>

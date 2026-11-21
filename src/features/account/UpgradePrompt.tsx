@@ -31,8 +31,10 @@ export function UpgradePrompt() {
         marginHorizontal: spacing.gutter,
         marginBottom: spacing.md,
         padding: spacing.md,
-        borderRadius: radii.md,
+        borderRadius: radii.lg,
         backgroundColor: colors.surfaceContainerLow,
+        borderWidth: 1,
+        borderColor: colors.surfaceContainerHighest,
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>

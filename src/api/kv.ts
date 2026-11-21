@@ -1,8 +1,14 @@
 /**
  * Fast key-value storage. MMKV per §3.1, but MMKV v4 is a Nitro module and is
  * not present in Expo Go, so we resolve it lazily and fall back to an in-memory
- * map. The fallback is correctness-preserving: the metadata cache simply does
- * not survive a reload, which only costs an extra network fetch.
+ * map.
+ *
+ * That fallback is a real degradation, not a free one: everything durable on
+ * this device lives here - the device id, the library, settings, the sync queue
+ * and the onboarding flag - so under it a guest gets a brand new identity and
+ * an empty library on every cold start. It exists so Expo Go can open the app
+ * at all; it is not a mode to ship, or to test data retention against. Use a
+ * development build (see README) for anything that has to persist.
  */
 
 export interface KeyValueStore {

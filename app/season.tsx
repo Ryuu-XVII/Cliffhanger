@@ -33,6 +33,7 @@ const SHELF_TITLES: Record<DiscoverShelfId, string> = {
   topRated: 'Top rated',
   topMovies: 'Top movies',
   airingSoon: 'Airing soon',
+  topManga: 'Manga',
 };
 
 /** AniList has nothing catalogued before this, so anything earlier is a bad param. */
@@ -71,7 +72,7 @@ export default function SeasonScreen() {
 
   const items = useMemo(() => {
     if (shelf) return shelfQuery.data?.pages.flatMap((page) => page.items) ?? [];
-    if (genre) return genreQuery.data?.items ?? [];
+    if (genre) return genreQuery.data?.pages.flatMap((page) => page.items) ?? [];
     return seasonQuery.data?.pages.flatMap((page) => page.items) ?? [];
   }, [shelf, shelfQuery.data, genre, genreQuery.data, seasonQuery.data]);
 
@@ -159,13 +160,8 @@ export default function SeasonScreen() {
           scrollEventThrottle={16}
           onEndReachedThreshold={0.6}
           onEndReached={() => {
-            if (shelf) {
-              if (shelfQuery.hasNextPage && !shelfQuery.isFetchingNextPage) void shelfQuery.fetchNextPage();
-              return;
-            }
-            if (!genre && seasonQuery.hasNextPage && !seasonQuery.isFetchingNextPage) {
-              void seasonQuery.fetchNextPage();
-            }
+            const paging = activeQuery();
+            if (paging.hasNextPage && !paging.isFetchingNextPage) void paging.fetchNextPage();
           }}
           contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingBottom: spacing.xl }}
           columnWrapperStyle={{ gap: spacing.sm, marginBottom: spacing.lg }}
@@ -180,7 +176,7 @@ export default function SeasonScreen() {
             />
           )}
           ListFooterComponent={
-            (shelf ? shelfQuery.isFetchingNextPage : seasonQuery.isFetchingNextPage) ? (
+            activeQuery().isFetchingNextPage ? (
               <ActivityIndicator color={colors.primary} style={{ marginVertical: spacing.lg }} />
             ) : null
           }
@@ -189,3 +185,7 @@ export default function SeasonScreen() {
     </Screen>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

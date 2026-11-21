@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View, type LayoutRectangle } from 'react-native';
 
 import { useAiringInfo, useMalStats, useMedia } from '@/api/hooks';
@@ -24,7 +24,7 @@ import { HeroCover } from '@/features/title/hero';
 import { totalUnits, unitNoun, useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { toast } from '@/stores/toastStore';
-import { aspect, hairline, radii, spacing } from '@/theme/tokens';
+import { aspect, hairline, radii, spacing, withAlpha } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { formatFuzzyDate } from '@/utils/time';
 import { Button } from '@/ui/Button';
@@ -37,6 +37,7 @@ import { Sheet } from '@/ui/Sheet';
 import { Skeleton } from '@/ui/Skeleton';
 import { ErrorState } from '@/ui/States';
 import { Scrim } from '@/ui/Surfaces';
+import { Glyph } from '@/ui/Icon';
 import { Text } from '@/ui/Text';
 
 /**
@@ -57,12 +58,29 @@ export default function TitleDetailScreen() {
   const setStatus = useLibraryStore((state) => state.setStatus);
   const update = useLibraryStore((state) => state.update);
   const remove = useLibraryStore((state) => state.remove);
+  const refreshSnapshot = useLibraryStore((state) => state.refreshSnapshot);
   const { logEpisode } = useProgressActions();
 
   const media = useMedia(Number.isFinite(anilistId) ? anilistId : null);
   const mal = useMalStats(media.data?.idMal ?? entry?.malId ?? null);
   // AnimeSchedule is looked up by AniList id, so no title matching (§4.6).
   const airing = useAiringInfo(Number.isFinite(anilistId) ? anilistId : null);
+
+  /*
+   * The snapshot stored with a library entry is a point-in-time copy, so a
+   * series added while it was still airing keeps whatever it had then - most
+   * damagingly `totalEpisodes: null`, which means progress never auto-completes
+   * and the progress bar never appears. Opening the detail screen is the moment
+   * the real numbers are in hand, so it is the natural place to reconcile.
+   *
+   * Guarded on placeholder data: the lite cache used to paint this screen
+   * instantly is a partial record, and writing it back would overwrite good
+   * fields with undefined ones.
+   */
+  useEffect(() => {
+    if (!entry || !media.data || media.isPlaceholderData) return;
+    refreshSnapshot(anilistId, toSnapshot(media.data));
+  }, [entry, media.data, media.isPlaceholderData, anilistId, refreshSnapshot]);
 
   const [statusOpen, setStatusOpen] = useState(false);
   const [heroRect, setHeroRect] = useState<LayoutRectangle | null>(null);
@@ -150,7 +168,7 @@ export default function TitleDetailScreen() {
 
   if (!Number.isFinite(anilistId)) {
     return (
-      <Screen>
+      <Screen motion="fade">
         <ScreenHeader title="Series details" showBack />
         <ErrorState error={new Error('Bad id')} />
       </Screen>
@@ -159,7 +177,7 @@ export default function TitleDetailScreen() {
 
   if (media.isError && !entry) {
     return (
-      <Screen>
+      <Screen motion="fade">
         <ScreenHeader title="Series details" showBack />
         <ErrorState error={media.error} onRetry={() => void media.refetch()} />
       </Screen>
@@ -170,7 +188,7 @@ export default function TitleDetailScreen() {
   const coverHeight = coverWidth / aspect.cover;
 
   return (
-    <Screen>
+    <Screen motion="fade">
       <ScreenHeader title="Series details" showBack />
 
       <ScrollView
@@ -179,7 +197,14 @@ export default function TitleDetailScreen() {
       >
         <View style={{ height: width * 0.52 }}>
           <Cover uri={bannerUri} radius={0} accessibilityLabel={`${title} banner`} />
-          <Scrim height="70%" to="rgba(19,19,20,1)" />
+          {/* Derived from the theme: hardcoding the Obsidian background here
+              left a seam across the OLED theme, where the page behind is
+              black rather than #131314. */}
+          <Scrim
+            height="70%"
+            from={withAlpha(colors.background, 0)}
+            to={withAlpha(colors.background, 1)}
+          />
         </View>
 
         <View
@@ -194,21 +219,21 @@ export default function TitleDetailScreen() {
               uri={coverUri}
               width={coverWidth}
               height={coverHeight}
-              radius={radii.md}
+              radius={radii.lg}
               accessibilityLabel={`${title} cover art`}
             />
           </View>
 
           <View style={{ flex: 1, marginLeft: spacing.md, justifyContent: 'flex-end' }}>
-            <Text variant="displayLgMobile" numberOfLines={3}>
+            <Text variant="displayItalic" numberOfLines={3} style={{ fontSize: 28, lineHeight: 30 }}>
               {title}
             </Text>
             {alternate ? (
-              <Text variant="labelSm" colour="onSurfaceVariant" numberOfLines={1} style={{ marginTop: 2 }}>
+              <Text variant="bodySm" colour="onSurfaceVariant" numberOfLines={1} style={{ marginTop: 4 }}>
                 {alternate}
               </Text>
             ) : null}
-            <Text variant="bodyMd" colour="onSurfaceVariant" style={{ marginTop: spacing.xs }}>
+            <Text variant="mono" uppercase colour="secondary" style={{ marginTop: spacing.sm }}>
               {[
                 formatLabel(media.data?.format ?? entry?.snapshot.format),
                 media.data?.seasonYear ?? media.data?.startDate?.year ?? null,
@@ -263,22 +288,23 @@ export default function TitleDetailScreen() {
                     ? `All ${unitNoun(entry, true)} logged`
                     : `Update progress (${entry.mediaType === 'MANGA' ? 'Ch' : 'Ep'} ${entry.progress + 1})`
                 }
-                icon={<Ionicons name="add" size={18} color={colors.onPrimary} />}
+                icon={<Glyph name="plus" size={22} color={colors.inverseOnSurface} strokeWidth={2.4} />}
                 disabled={total !== null && entry.progress >= total}
                 onPress={() => logEpisode(entry.anilistId)}
                 fullWidth
+                large
               />
 
               {total ? (
                 <View style={{ marginTop: spacing.md }}>
                   <ProgressBar
                     value={entry.progress / total}
-                    height={6}
+                    height={4}
                     accessibilityLabel={
                       `${Math.round((entry.progress / total) * 100)} percent watched`
                     }
                   />
-                  <Text variant="labelSm" colour="onSurfaceVariant" style={{ marginTop: spacing.xs }}>
+                  <Text variant="mono" uppercase colour="onSurfaceVariant" style={{ marginTop: spacing.sm }}>
                     {`${entry.progress} of ${total} ${unitNoun(entry, true)}`}
                   </Text>
                 </View>
@@ -299,10 +325,11 @@ export default function TitleDetailScreen() {
             <View style={{ flexDirection: 'row', gap: spacing.sm }}>
               <Button
                 label="Start watching"
-                icon={<Ionicons name="play" size={16} color={colors.onPrimary} />}
+                icon={<Ionicons name="play" size={16} color={colors.inverseOnSurface} />}
+                large
                 onPress={() => addToLibrary('WATCHING')}
               />
-              <Button label="Add to planning" variant="secondary" onPress={() => addToLibrary('PLANNING')} />
+              <Button label="Add to planning" variant="secondary" large onPress={() => addToLibrary('PLANNING')} />
             </View>
           )}
         </View>
@@ -433,10 +460,14 @@ export default function TitleDetailScreen() {
 function MetaRow({ label, value }: { label: string; value: string }) {
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-      <Text variant="labelLg" colour="onSurfaceVariant" uppercase>
+      <Text variant="mono" colour="onSurfaceVariant" uppercase>
         {label}
       </Text>
       <Text variant="bodyMd">{value}</Text>
     </View>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

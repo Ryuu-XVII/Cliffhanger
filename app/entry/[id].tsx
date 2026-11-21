@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Switch, View } from 'react-native';
+// The themed Input forwards its ref to the underlying TextInput.
+import type { TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { STATUS_LABELS, STATUS_ORDER } from '@/data/models';
@@ -14,8 +16,10 @@ import { toast } from '@/stores/toastStore';
 import { hairline, radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { formatDate } from '@/utils/time';
+import { Input } from '@/ui/Input';
 import { Button } from '@/ui/Button';
 import { Chip } from '@/ui/Chip';
+import { Collapsible } from '@/ui/Collapsible';
 import { Cover } from '@/ui/Cover';
 import { EpisodeCounter } from '@/ui/Incrementer';
 import { StatusPill } from '@/ui/Indicators';
@@ -46,6 +50,23 @@ export default function EditEntryScreen() {
   const settings = useSettingsStore((state) => state.settings);
   const notesRef = useRef<TextInput>(null);
   const [notes, setNotes] = useState(entry?.notes ?? '');
+  /*
+   * Which entry the `notes` state currently belongs to.
+   *
+   * Opening this screen from a cold start deep link mounts it before the
+   * library has hydrated, so `entry` is null and `notes` seeds to ''. Once the
+   * entry arrives the debounce below sees '' !== the real note and saves the
+   * empty string over it. Seeding is therefore tracked explicitly rather than
+   * assumed to have happened at mount.
+   */
+  const notesOwner = useRef<number | null>(entry ? anilistId : null);
+
+  useEffect(() => {
+    if (!entry) return;
+    if (notesOwner.current === anilistId) return;
+    notesOwner.current = anilistId;
+    setNotes(entry.notes);
+  }, [entry, anilistId]);
 
   useEffect(() => {
     if (focus === 'notes') setTimeout(() => notesRef.current?.focus(), 300);
@@ -53,7 +74,8 @@ export default function EditEntryScreen() {
 
   // Notes are debounced so a long note is not one write per keystroke.
   useEffect(() => {
-    if (!entry || notes === entry.notes) return;
+    if (!entry || notesOwner.current !== anilistId) return;
+    if (notes === entry.notes) return;
     const timer = setTimeout(() => update(anilistId, { notes }), 500);
     return () => clearTimeout(timer);
   }, [notes, entry, anilistId, update]);
@@ -148,7 +170,7 @@ export default function EditEntryScreen() {
         </Section>
 
         <Section title="Notes">
-          <TextInput
+          <Input
             ref={notesRef}
             value={notes}
             onChangeText={setNotes}
@@ -159,11 +181,10 @@ export default function EditEntryScreen() {
             style={{
               minHeight: 96,
               padding: spacing.md,
-              borderRadius: radii.md,
+              borderRadius: radii.lg,
               backgroundColor: colors.surfaceContainerLow,
-              color: colors.onSurface,
-              fontFamily: 'HankenGrotesk_400Regular',
-              fontSize: 16,
+              borderWidth: 1,
+              borderColor: colors.surfaceContainerHighest,
               textAlignVertical: 'top',
             }}
           />
@@ -200,20 +221,41 @@ export default function EditEntryScreen() {
           </View>
         </Section>
 
-        {lists.length > 0 ? (
-          <Section title="Custom lists">
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-              {lists.map((list) => (
-                <Chip
-                  key={list.id}
-                  label={list.name}
-                  selected={entry.customListIds.includes(list.id)}
-                  onPress={() => toggleListMembership(anilistId, list.id)}
-                />
-              ))}
-            </View>
-          </Section>
-        ) : null}
+        {/*
+          Eight stacked sections made editing an entry feel like filling in a
+          form. The four people actually reach for - progress, list, score,
+          notes - stay open; the rest fold behind one row, named for what is
+          inside so it is still findable.
+        */}
+        <Collapsible title="Lists, dates and alerts" defaultOpen={entry.customListIds.length > 0}>
+        {/*
+          Shown even with no lists yet. Hiding the section entirely meant custom
+          lists were invisible from the one screen where you would want to file
+          something into one, and the only path to creating them was three taps
+          away under Profile.
+        */}
+        <Section title="Custom lists">
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+            {lists.map((list) => (
+              <Chip
+                key={list.id}
+                label={list.name}
+                selected={entry.customListIds.includes(list.id)}
+                onPress={() => toggleListMembership(anilistId, list.id)}
+              />
+            ))}
+            <Chip
+              label={lists.length === 0 ? 'Create a list' : 'Manage lists'}
+              onPress={() => router.push('/lists')}
+            />
+          </View>
+          {lists.length === 0 ? (
+            <Text variant="labelSm" colour="onSurfaceVariant" style={{ marginTop: spacing.sm }}>
+              Custom lists sit alongside the six standard ones - a rewatch pile, a
+              seasonal shortlist, whatever you need.
+            </Text>
+          ) : null}
+        </Section>
 
         <Section title="Dates">
           <MetaRow label="Started" value={formatDate(entry.startedAt)} />
@@ -238,6 +280,7 @@ export default function EditEntryScreen() {
             onChange={(value) => update(anilistId, { private: value })}
           />
         </Section>
+        </Collapsible>
       </ScrollView>
     </Screen>
   );
@@ -246,7 +289,7 @@ export default function EditEntryScreen() {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <View style={{ paddingHorizontal: spacing.gutter, marginTop: spacing.xl }}>
-      <Text variant="labelLg" colour="onSurfaceVariant" uppercase style={{ marginBottom: spacing.sm }}>
+      <Text variant="mono" colour="onSurfaceVariant" uppercase style={{ marginBottom: spacing.sm }}>
         {title}
       </Text>
       {children}
@@ -340,3 +383,7 @@ function StepPill({
     </Pressable>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

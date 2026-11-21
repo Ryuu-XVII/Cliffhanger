@@ -10,19 +10,45 @@ export async function pushEntry(uid: string, entry: LibraryEntry): Promise<void>
 export async function deleteEntry(uid: string, anilistId: number): Promise<void> {
   const { error } = await supabase.from('entries').delete().eq('user_id', uid).eq('anilist_id', anilistId); fail(error);
 }
-export async function pullEntries(uid: string, since: number | null): Promise<LibraryEntry[]> {
-  let query = supabase.from('entries').select('data,updated_at').eq('user_id', uid);
-  if (since !== null) query = query.gt('updated_at', since);
-  const { data, error } = await query; fail(error); return (data ?? []).map((row) => row.data as LibraryEntry);
-}
 export async function pushList(uid: string, list: CustomList): Promise<void> {
   const { error } = await supabase.from('custom_lists').upsert({ user_id: uid, id: list.id, data: list }); fail(error);
 }
 export async function deleteList(uid: string, listId: string): Promise<void> {
   const { error } = await supabase.from('custom_lists').delete().eq('user_id', uid).eq('id', listId); fail(error);
 }
-export async function pullLists(uid: string): Promise<CustomList[]> {
-  const { data, error } = await supabase.from('custom_lists').select('data').eq('user_id', uid); fail(error); return (data ?? []).map((row) => row.data as CustomList);
+async function readLibraryRows<T>(uid: string, table: 'entries' | 'custom_lists'): Promise<T[]> {
+  const rows: T[] = [];
+  const pageSize = 500;
+  const id = table === 'entries' ? 'anilist_id' : 'id';
+  for (let offset = 0;; offset += pageSize) {
+    const { data, error } = await supabase.from(table).select('data')
+      .eq('user_id', uid).order(id).range(offset, offset + pageSize - 1);
+    fail(error);
+    const page = data ?? [];
+    rows.push(...page.map((row) => row.data as T));
+    if (page.length < pageSize) return rows;
+  }
+}
+
+export async function pullLibrary(uid: string): Promise<{
+  entries: LibraryEntry[];
+  lists: CustomList[];
+  authoritative: boolean;
+}> {
+  const { data, error } = await supabase.rpc('get_library_snapshot', { account_id: uid });
+  if (error?.code === 'PGRST202') {
+    // Older deployments still support library sync through their existing tables.
+    const [entries, lists] = await Promise.all([
+      readLibraryRows<LibraryEntry>(uid, 'entries'),
+      readLibraryRows<CustomList>(uid, 'custom_lists'),
+    ]);
+    return { entries, lists, authoritative: false };
+  }
+  fail(error);
+  if (!Array.isArray(data?.entries) || !Array.isArray(data?.lists)) {
+    throw new Error('Invalid library snapshot');
+  }
+  return { entries: data.entries, lists: data.lists, authoritative: true };
 }
 export async function pushProfile(profile: UserProfile): Promise<void> {
   const { error } = await supabase.from('profiles').upsert({ id: profile.uid, data: profile }); fail(error);
@@ -34,7 +60,10 @@ export async function pullProfile(uid: string): Promise<Partial<UserProfile> | n
   const { data, error } = await supabase.from('profiles').select('data,settings').eq('id', uid).maybeSingle(); fail(error);
   if (!data) return null; return { ...(data.data as Partial<UserProfile> | undefined), settings: data.settings as UserSettings | undefined };
 }
-/** Deletes the calling user; the uid is read from the JWT, never passed in. */
-export async function deleteAllUserData(): Promise<void> {
-  const { error } = await supabase.rpc('delete_my_account'); fail(error);
-}
+/*
+ * Account deletion deliberately lives only in data/auth.ts (`deleteAccount`).
+ * There used to be a second entry point here calling the identical RPC but not
+ * signing out afterwards, and the settings screen called both in a row - one
+ * erase statement run twice, with a misleading "sign in again" toast when the
+ * second one found nothing left to delete.
+ */

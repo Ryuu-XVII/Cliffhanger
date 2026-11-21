@@ -36,7 +36,7 @@ export function ScorePicker({
       accessibilityLabel="Clear score"
       style={{ paddingHorizontal: spacing.sm, paddingVertical: spacing.xs }}
     >
-      <Text variant="labelSm" colour="onSurfaceVariant" uppercase>
+      <Text variant="mono" colour="onSurfaceVariant" uppercase>
         Clear
       </Text>
     </Pressable>

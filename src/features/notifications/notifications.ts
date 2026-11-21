@@ -16,17 +16,21 @@ import { supabase } from '@/data/supabase';
 /**
  * F-13 airing notifications.
  *
- * §11 puts the authoritative pipeline in Cloud Functions + FCM (see
- * functions/src/notifications.ts). This module is the device half: permissions,
- * the push token, deep linking, and a local scheduler that covers the next
- * seven days so alerts still work before the backend is deployed and while the
- * device is offline.
+ * §11 puts the authoritative pipeline server-side (the Supabase edge function
+ * in supabase/functions/airing-notifications). This module is the device half:
+ * permissions, the push token, deep linking, and a local scheduler that covers
+ * the next seven days so alerts still fire while the device is offline.
  *
  * Two rules from §11 are enforced here as well as server-side:
  *   1. Never send the same episode twice - the idempotency key is
  *      anilistId + episode.
  *   2. Titles are localised with the user preference, notifications included
  *      (§4.6). A competitor ships this bug; we do not.
+ *
+ * The two halves overlap in time, so something has to stop a user being told
+ * about the same episode twice. The device is the one that knows what it has
+ * locally scheduled, so it publishes that horizon to its `devices` row and the
+ * server skips anything already covered - see reportLocalScheduleHorizon.
  */
 
 const SCHEDULED_KEY = 'notify:scheduled';
@@ -62,17 +66,61 @@ export function registerNotificationHandlers(): () => void {
   }
 
   // §11: deep-link straight to the title detail screen.
-  const handleResponse = (response: Notifications.NotificationResponse) => {
-    const data = response.notification.request.content.data as { anilistId?: number } | undefined;
-    if (data?.anilistId) {
-      router.push({ pathname: '/title/[id]', params: { id: String(data.anilistId) } });
-    }
-  };
-  const responseSubscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
+  const responseSubscription = Notifications.addNotificationResponseReceivedListener(openFromResponse);
   void Notifications.getLastNotificationResponseAsync().then((response) => {
-    if (response) handleResponse(response);
+    if (response) openFromResponse(response);
   });
   return () => responseSubscription.remove();
+}
+
+/*
+ * Tapping a notification used to open a blank screen on a cold start.
+ *
+ * These handlers are registered from the root layout's effect, and that layout
+ * renders a bare placeholder View - no <Stack> at all - until the fonts
+ * resolve. Effects run after that first commit, so a cold-start tap called
+ * router.push while no navigator was mounted: the push went nowhere, and then
+ * app/index.tsx's <Redirect> replaced whatever half-built stack was left.
+ *
+ * So navigation is held until the app has actually reached the tab navigator,
+ * which is both proof that a navigator exists and proof that the initial
+ * redirect has already run and cannot clobber us.
+ */
+let navigationReady = false;
+let pendingTitleId: number | null = null;
+
+function pushTitle(anilistId: number): void {
+  router.push({ pathname: '/title/[id]', params: { id: String(anilistId) } });
+}
+
+function openTitle(anilistId: number): void {
+  if (!navigationReady) {
+    pendingTitleId = anilistId;
+    return;
+  }
+  pushTitle(anilistId);
+}
+
+function openFromResponse(response: Notifications.NotificationResponse): void {
+  const data = (response.notification.request.content.data ?? {}) as {
+    anilistId?: number | string;
+  };
+  // Local alerts carry a number, Expo push carries a string - the payload
+  // survives a JSON round trip on the way through Expo's service.
+  const anilistId = Number(data.anilistId);
+  if (!Number.isFinite(anilistId) || anilistId <= 0) return;
+  openTitle(anilistId);
+}
+
+/**
+ * Called by the tab layout once it mounts. Anything a notification asked for
+ * during startup is opened at that point, on top of a real navigator.
+ */
+export function markNavigationReady(): void {
+  navigationReady = true;
+  const pending = pendingTitleId;
+  pendingTitleId = null;
+  if (pending !== null) pushTitle(pending);
 }
 
 export async function checkPermission(): Promise<boolean> {
@@ -122,7 +170,30 @@ function idempotencyKey(anilistId: number, episode: number): string {
  * Schedules local alerts for the next week of episodes belonging to titles the
  * user is actively watching. Idempotent: re-running never double-schedules.
  */
-export async function syncAiringNotifications(options: { requestPermission?: boolean } = {}): Promise<number> {
+/**
+ * Single-flight, and on the scheduler itself rather than only on
+ * maybeSyncAiringNotifications.
+ *
+ * The settings screen's "Refresh schedule" button and onboarding both call this
+ * directly, so they bypassed the guard one level up. Two overlapping passes
+ * each read the scheduled-alert record, each scheduled the same episodes, and
+ * the second write of that record orphaned the first pass's notification ids -
+ * which is exactly the back-to-back duplicate pair a user sees, with no record
+ * left to cancel the extra one.
+ */
+let schedulingPass: Promise<number> | null = null;
+
+export function syncAiringNotifications(
+  options: { requestPermission?: boolean } = {},
+): Promise<number> {
+  if (schedulingPass) return schedulingPass;
+  schedulingPass = runScheduling(options).finally(() => {
+    schedulingPass = null;
+  });
+  return schedulingPass;
+}
+
+async function runScheduling(options: { requestPermission?: boolean }): Promise<number> {
   const settings = useSettingsStore.getState().settings;
   if (!settings.notificationsEnabled) {
     await cancelAll();
@@ -130,7 +201,12 @@ export async function syncAiringNotifications(options: { requestPermission?: boo
   }
 
   const allowed = options.requestPermission === false ? await checkPermission() : await requestPermission();
-  if (!allowed) return 0;
+  if (!allowed) {
+    // Nothing is scheduled on this device, so the server must not think it is
+    // covered - otherwise a user who denied the OS prompt gets neither half.
+    await reportLocalScheduleHorizon(0);
+    return 0;
+  }
 
   const entries = Object.values(useLibraryStore.getState().entries).filter((entry) => {
     if (entry.mediaType !== 'ANIME') return false;
@@ -188,11 +264,15 @@ export async function syncAiringNotifications(options: { requestPermission?: boo
         body: `Episode ${item.episode} is out.`,
         sound: 'default',
         data: { anilistId: media.id, episode: item.episode },
-        ...(Platform.OS === 'android' ? { channelId: 'airing' } : null),
       },
+      // channelId is a property of the *trigger*, not the content. Putting it
+      // on the content silently did nothing, so every alert landed on Android's
+      // default channel and none of the importance, vibration pattern or accent
+      // colour configured for the 'airing' channel above was ever applied.
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: fireAt,
+        ...(Platform.OS === 'android' ? { channelId: 'airing' } : null),
       },
     });
 
@@ -208,12 +288,69 @@ export async function syncAiringNotifications(options: { requestPermission?: boo
   }
 
   writeJson(SCHEDULED_KEY, next);
+  // Everything up to `to` is now covered locally, so the server must not also
+  // push it. Reported after the pass, not before, so a failed pass never claims
+  // coverage it does not have.
+  await reportLocalScheduleHorizon(to);
   return scheduled;
 }
 
 export async function cancelAll(): Promise<void> {
   await Notifications.cancelAllScheduledNotificationsAsync().catch(() => undefined);
   writeJson(SCHEDULED_KEY, {});
+  // Nothing is scheduled locally any more; hand delivery back to the server.
+  await reportLocalScheduleHorizon(0);
+}
+
+/**
+ * Tells the backend how far ahead this device has already scheduled its own
+ * alerts, so the push pipeline can skip an episode the device will announce by
+ * itself. Both halves are individually idempotent but they know nothing about
+ * each other's receipts, so without this a user with a registered device is
+ * simply told twice - which §15 names as the top uninstall risk.
+ *
+ * Best-effort by design: if this never lands, the worst case is the pre-existing
+ * behaviour, and a device that goes quiet has its horizon age out on its own.
+ */
+async function reportLocalScheduleHorizon(untilSeconds: number): Promise<void> {
+  try {
+    const token = readJson<string>(TOKEN_KEY);
+    if (!token) return;
+    const { data } = await supabase.auth.getUser();
+    if (!data.user) return;
+    await supabase
+      .from('devices')
+      .update({ local_schedule_until: untilSeconds })
+      .eq('user_id', data.user.id)
+      .eq('token', token);
+  } catch {
+    /* Offline or signed out - the server simply keeps full responsibility. */
+  }
+}
+
+const REGISTERED_FOR_KEY = 'notify:registered-for';
+
+/**
+ * Makes sure the signed-in account actually owns a `devices` row for this
+ * device. Registration used to happen only in onboarding, which runs before any
+ * account exists (F-12 forbids asking for one), so `getUser()` returned null,
+ * the row was never written, and push could never reach anyone who enabled
+ * alerts the way the app leads them to. This re-runs whenever the identity or
+ * the token changes and no-ops otherwise.
+ */
+export async function ensurePushTokenRegistered(): Promise<void> {
+  try {
+    const { data } = await supabase.auth.getUser();
+    if (!data.user) return;
+
+    const token = readJson<string>(TOKEN_KEY);
+    if (token && readJson<string>(REGISTERED_FOR_KEY) === `${data.user.id}:${token}`) return;
+
+    const fresh = await registerPushToken();
+    if (fresh) writeJson(REGISTERED_FOR_KEY, `${data.user.id}:${fresh}`);
+  } catch {
+    /* Push is an enhancement; local scheduling still covers the week. */
+  }
 }
 
 /** Count of alerts currently queued on the device, for the settings screen. */
@@ -256,7 +393,23 @@ function watchSignature(): string {
  * otherwise at most once an hour, which matches the airing cache tier (§4.5.2)
  * so a resume costs nothing.
  */
-export async function maybeSyncAiringNotifications(): Promise<number | null> {
+/**
+ * Single-flight. Launch calls this directly while the library and settings
+ * subscriptions call it again as the stores hydrate, and two concurrent passes
+ * both read the scheduled-alert record before either writes it - which
+ * double-schedules the overlap and orphans the ids it overwrote.
+ */
+let inFlight: Promise<number | null> | null = null;
+
+export function maybeSyncAiringNotifications(): Promise<number | null> {
+  if (inFlight) return inFlight;
+  inFlight = runMaybeSync().finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+async function runMaybeSync(): Promise<number | null> {
   const settings = useSettingsStore.getState().settings;
   const signature = watchSignature();
   const previousSignature = readJson<string>(SIGNATURE_KEY);
@@ -268,6 +421,9 @@ export async function maybeSyncAiringNotifications(): Promise<number | null> {
     }
     return null;
   }
+
+  // The account may only have arrived after onboarding registered nothing.
+  void ensurePushTokenRegistered();
 
   const lastRun = readJson<number>(LAST_RUN_KEY) ?? 0;
   const stale = Date.now() - lastRun > MIN_INTERVAL_MS;

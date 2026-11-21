@@ -93,7 +93,7 @@ export function Celebration({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
       <View style={styles.backdrop}>
         <LinearGradient
-          colors={['rgba(0,0,0,0.86)', 'rgba(20,0,40,0.94)']}
+          colors={['rgba(14,13,11,0.86)', 'rgba(14,13,11,0.96)']}
           style={StyleSheet.absoluteFill}
         />
 
@@ -114,7 +114,7 @@ export function Celebration({
           </Animated.View>
 
           <Animated.View style={[{ alignItems: 'center', marginTop: spacing.xl }, cardStyle]}>
-            <Text variant="labelLg" colour="onSurfaceVariant" uppercase>
+            <Text variant="mono" colour="onSurfaceVariant" uppercase>
               {rewatchCount !== undefined && rewatchCount > 0
                 ? `Rewatch ${rewatchCount} finished`
                 : 'Series complete'}

@@ -1,4 +1,4 @@
-import { Image, type ImageContentFit } from 'expo-image';
+import { Image, type ImageContentFit, type ImageProps } from 'expo-image';
 import React from 'react';
 import { StyleSheet, View, type DimensionValue, type ViewStyle } from 'react-native';
 import Animated, {
@@ -37,6 +37,8 @@ export interface CoverProps {
   parallaxRange?: number;
   accessibilityLabel?: string;
   priority?: 'low' | 'normal' | 'high';
+  /** High-density scrolling surfaces use the native background and memory cache. */
+  thumbnail?: boolean;
 }
 
 /**
@@ -56,30 +58,13 @@ export function Cover({
   parallaxRange = 12,
   accessibilityLabel,
   priority = 'normal',
+  thumbnail = false,
 }: CoverProps) {
   const { colors } = useTheme();
-  const reduced = useReducedMotion();
-  const parallaxEnabled = scrollY !== undefined && !reduced;
-
-  const animatedStyle = useAnimatedStyle(() => {
-    if (!scrollY || reduced) return { transform: [{ translateY: 0 }] };
-    const relative = scrollY.value - itemOffset;
-    const translateY = interpolate(
-      relative,
-      [-PARALLAX_SCROLL_SPAN, 0, PARALLAX_SCROLL_SPAN],
-      [parallaxRange, 0, -parallaxRange],
-      'clamp',
-    );
-    return { transform: [{ translateY }] };
-  }, [itemOffset, parallaxRange, reduced]);
 
   const imageProps = {
     source: uri ? { uri } : undefined,
-    placeholder: { blurhash: PLACEHOLDER_BLURHASH },
-    placeholderContentFit: 'cover' as const,
     contentFit,
-    transition: 220,
-    cachePolicy: 'disk' as const,
     priority,
     recyclingKey: uri ?? 'empty',
     accessible: accessibilityLabel !== undefined,
@@ -99,18 +84,57 @@ export function Cover({
         style ?? {},
       ]}
     >
-      {parallaxEnabled ? (
-        <AnimatedImage
-          {...imageProps}
-          style={[
-            StyleSheet.absoluteFill,
-            { top: -parallaxRange, bottom: -parallaxRange, height: undefined },
-            animatedStyle,
-          ]}
-        />
+      {thumbnail ? (
+        <Image {...imageProps} style={StyleSheet.absoluteFill} cachePolicy="memory-disk" transition={0} />
       ) : (
-        <Image {...imageProps} style={StyleSheet.absoluteFill} />
+        <StandardCoverImage
+          {...imageProps}
+          scrollY={scrollY}
+          itemOffset={itemOffset}
+          range={parallaxRange}
+        />
       )}
     </View>
+  );
+}
+
+function StandardCoverImage({ scrollY, itemOffset, range, ...imageProps }: ImageProps & {
+  scrollY?: SharedValue<number>;
+  itemOffset: number;
+  range: number;
+}) {
+  const reduced = useReducedMotion();
+  const props: ImageProps = {
+    ...imageProps,
+    placeholder: { blurhash: PLACEHOLDER_BLURHASH },
+    placeholderContentFit: 'cover',
+    transition: reduced ? 0 : 160,
+    cachePolicy: 'disk',
+  };
+  if (!scrollY || reduced) return <Image {...props} style={StyleSheet.absoluteFill} />;
+  return <ParallaxImage {...props} scrollY={scrollY} itemOffset={itemOffset} range={range} />;
+}
+
+function ParallaxImage({ scrollY, itemOffset, range, ...props }: ImageProps & {
+  scrollY: SharedValue<number>;
+  itemOffset: number;
+  range: number;
+}) {
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{
+      translateY: interpolate(
+        scrollY.value - itemOffset,
+        [-PARALLAX_SCROLL_SPAN, 0, PARALLAX_SCROLL_SPAN],
+        [range, 0, -range],
+        'clamp',
+      ),
+    }],
+  }));
+
+  return (
+    <AnimatedImage
+      {...props}
+      style={[StyleSheet.absoluteFill, { top: -range, bottom: -range, height: undefined }, animatedStyle]}
+    />
   );
 }

@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, View } from 'react-native';
 
 import { useLibraryStore } from '@/stores/libraryStore';
 import { shareExport } from '@/features/data/importExport';
 import { toast } from '@/stores/toastStore';
 import { hairline, radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { Input } from '@/ui/Input';
 import { Button } from '@/ui/Button';
 import { ScreenHeader } from '@/ui/Header';
 import { Screen } from '@/ui/Screen';
@@ -86,7 +87,7 @@ export default function ListsScreen() {
 
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl * 2 }} keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.gutter }}>
-          <TextInput
+          <Input
             value={name}
             onChangeText={setName}
             onSubmitEditing={create}
@@ -96,15 +97,15 @@ export default function ListsScreen() {
             accessibilityLabel="New list name"
             style={{
               flex: 1,
-              height: 48,
+              // minHeight, not height: at the largest OS font size a line of body
+              // text is taller than this box, and a fixed height clips it.
+              minHeight: 48,
+              paddingVertical: spacing.xs,
               paddingHorizontal: spacing.md,
               borderRadius: radii.DEFAULT,
               backgroundColor: colors.surfaceContainerLow,
               borderWidth: 1,
               borderColor: hairline,
-              color: colors.onSurface,
-              fontFamily: 'HankenGrotesk_400Regular',
-              fontSize: 16,
             }}
           />
           <Button label="Add" onPress={create} />
@@ -129,12 +130,14 @@ export default function ListsScreen() {
                     marginHorizontal: spacing.gutter,
                     marginBottom: spacing.sm,
                     padding: spacing.md,
-                    borderRadius: radii.md,
+                    borderRadius: radii.lg,
                     backgroundColor: colors.surfaceContainerLow,
+                    borderWidth: 1,
+                    borderColor: colors.surfaceContainerHighest,
                   }}
                 >
                   {editing === list.id ? (
-                    <TextInput
+                    <Input
                       value={draft}
                       onChangeText={setDraft}
                       autoFocus
@@ -149,9 +152,6 @@ export default function ListsScreen() {
                       accessibilityLabel={`Rename ${list.name}`}
                       style={{
                         flex: 1,
-                        color: colors.onSurface,
-                        fontFamily: 'HankenGrotesk_400Regular',
-                        fontSize: 16,
                       }}
                     />
                   ) : (
@@ -204,3 +204,7 @@ export default function ListsScreen() {
     </Screen>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

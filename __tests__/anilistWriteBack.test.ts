@@ -1,9 +1,11 @@
 import { setOnline } from '@/api/http';
 import { localStore } from '@/data/localStore';
 import { emptyEntry, type LibraryEntry } from '@/data/models';
+import * as remote from '@/data/remote';
 import { syncNow } from '@/data/sync';
-import { clearQueue, readQueue } from '@/data/syncQueue';
+import { clearQueue, enqueue, readQueue } from '@/data/syncQueue';
 import { emptyTitleSet } from '@/data/titles';
+import { useLibraryStore } from '@/stores/libraryStore';
 
 /**
  * F-23: a linked AniList account is the user's real list, so local edits have
@@ -30,8 +32,7 @@ jest.mock('@/data/remote', () => ({
   deleteList: jest.fn(async () => undefined),
   pushSettings: jest.fn(async () => undefined),
   pushProfile: jest.fn(async () => undefined),
-  pullEntries: jest.fn(async () => []),
-  pullLists: jest.fn(async () => []),
+  pullLibrary: jest.fn(async () => ({ entries: [], lists: [], authoritative: true })),
   pullProfile: jest.fn(async () => null),
 }));
 
@@ -141,5 +142,95 @@ describe('AniList write-back (F-23)', () => {
     // queue retrying the backend write just because AniList was unavailable.
     expect(readQueue(UID)).toHaveLength(0);
     mockSave.mockResolvedValue({ id: 1 } as never);
+  });
+});
+
+describe('library snapshot reconciliation', () => {
+  const pushEntry = jest.mocked(remote.pushEntry);
+  const pullLibrary = jest.mocked(remote.pullLibrary);
+
+  beforeEach(() => {
+    localStore.clear(UID);
+    clearQueue(UID);
+    pushEntry.mockClear();
+    pullLibrary.mockClear();
+    mockLinked = false;
+    setOnline(true);
+  });
+
+  it('applies remote entry and list deletions while keeping existing titles', async () => {
+    const list = { id: 'to-watch', name: 'To watch', order: 0, createdAt: 1 };
+    const retained = { ...entryFor('WATCHING'), customListIds: [list.id] };
+    const removed = { ...entryFor('WATCHING'), anilistId: 22 };
+    localStore.writeEntries(UID, { 21: retained, 22: removed });
+    localStore.writeLists(UID, [list]);
+    pullLibrary.mockResolvedValueOnce({ entries: [retained], lists: [], authoritative: true });
+
+    await syncNow(UID);
+
+    expect(localStore.readEntries(UID)).toEqual({ 21: { ...retained, customListIds: [] } });
+    expect(localStore.readLists(UID)).toEqual([]);
+  });
+
+  it('merges legacy table reads without discarding cached entries or lists', async () => {
+    const list = { id: 'cached-list', name: 'Cached list', order: 0, createdAt: 1 };
+    const cached = { ...entryFor('WATCHING'), anilistId: 22, customListIds: [list.id] };
+    const remote = entryFor('PLANNING');
+    localStore.writeEntries(UID, { 22: cached });
+    localStore.writeLists(UID, [list]);
+    pullLibrary.mockResolvedValueOnce({ entries: [remote], lists: [], authoritative: false });
+
+    await syncNow(UID);
+
+    expect(localStore.readEntries(UID)).toEqual({ 21: remote, 22: cached });
+    expect(localStore.readLists(UID)).toEqual([list]);
+  });
+
+  it('automatically uploads a replacement after the earlier operation finishes', async () => {
+    const older = { ...entryFor('WATCHING'), updatedAt: 1 };
+    const newer = { ...older, updatedAt: 2, progress: 5 };
+    let finishUpload!: () => void;
+    pushEntry.mockReturnValueOnce(new Promise<void>((resolve) => { finishUpload = resolve; }));
+    pullLibrary
+      .mockResolvedValueOnce({ entries: [older], lists: [], authoritative: true })
+      .mockResolvedValueOnce({ entries: [newer], lists: [], authoritative: true });
+    localStore.writeEntries(UID, { 21: older });
+    enqueue(UID, { key: 'entry:21', type: 'entry.upsert', payload: older });
+    jest.useFakeTimers();
+    const library = useLibraryStore.getState();
+    try {
+      library.hydrate(UID);
+      const firstPass = library.sync();
+      library.restore(newer, { preserveUpdatedAt: true });
+
+      // The edit's debounce expires while the previous upload is still active.
+      await jest.advanceTimersByTimeAsync(1500);
+      finishUpload();
+      await firstPass;
+
+      expect(readQueue(UID)).toEqual([expect.objectContaining({ payload: newer })]);
+      expect(localStore.readEntries(UID)).toEqual({ 21: newer });
+      await jest.advanceTimersByTimeAsync(1500);
+      expect(pushEntry).toHaveBeenLastCalledWith(UID, newer);
+      expect(readQueue(UID)).toEqual([]);
+    } finally {
+      library.clearSession();
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not resurrect an entry removed while the snapshot is in flight', async () => {
+    const entry = entryFor('WATCHING');
+    localStore.writeEntries(UID, { 21: entry });
+    pullLibrary.mockImplementationOnce(async () => {
+      localStore.writeEntries(UID, {});
+      enqueue(UID, { key: 'entry:21', type: 'entry.delete', payload: 21 });
+      return { entries: [entry], lists: [], authoritative: true };
+    });
+
+    await syncNow(UID);
+
+    expect(localStore.readEntries(UID)).toEqual({});
+    expect(readQueue(UID)).toEqual([expect.objectContaining({ type: 'entry.delete' })]);
   });
 });

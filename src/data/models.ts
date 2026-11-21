@@ -31,6 +31,8 @@ export interface EntrySnapshot {
   coverImage: string | null;
   bannerImage: string | null;
   totalEpisodes: number | null;
+  /** Minutes per episode; absent on snapshots saved before it was captured. */
+  episodeMinutes?: number | null;
   format: string | null;
   airingStatus: string | null;
   /** Unix seconds for the next known episode, used by library sorting. */
@@ -106,7 +108,7 @@ export interface UserSettings {
   titleLanguage: TitleLanguage;
   scoreFormat: ScoreFormat;
   theme: ThemeId;
-  accent: 'amethyst' | 'sunset' | 'cyan' | 'matcha';
+  accent: 'signal' | 'amber' | 'cyan' | 'matcha';
   notificationsEnabled: boolean;
   /** Default for newly added WATCHING entries. Planning defaults off (§15). */
   notifyOnAiringDefault: boolean;
@@ -123,7 +125,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   titleLanguage: 'english',
   scoreFormat: 'POINT_10',
   theme: 'obsidian',
-  accent: 'amethyst',
+  accent: 'signal',
   // Off until the user explicitly opts in during onboarding (app/onboarding.tsx) -
   // requesting the OS notification permission before the user has asked for
   // anything is exactly the pattern that gets an app's permission prompt

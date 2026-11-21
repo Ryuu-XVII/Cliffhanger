@@ -9,6 +9,8 @@ export type ApiErrorKind =
   | 'not-found'
   | 'server'
   | 'unauthorized'
+  /** The caller abandoned the request - a superseded keystroke, usually. */
+  | 'cancelled'
   | 'unknown';
 
 export class ApiError extends Error {
@@ -59,16 +61,33 @@ export function describeError(error: unknown): { title: string; detail: string; 
           retryable: false,
         };
       case 'unauthorized':
+        /*
+         * Retryable on purpose. This used to render a dead end - a message with
+         * no button - and it was reachable from the home screen's airing widget
+         * whenever a linked AniList token went stale, because the token was
+         * attached to public requests too. The client now drops a rejected
+         * token and retries anonymously, so a retry here genuinely succeeds
+         * rather than repeating the same failure.
+         */
         return {
-          title: 'Sign in again',
-          detail: 'Your linked account session expired. Reconnect it in Settings.',
-          retryable: false,
+          title: 'That needs reconnecting',
+          detail:
+            'Your AniList link expired. Browsing still works - reconnect it in Account settings to sync again.',
+          retryable: true,
         };
       case 'server':
         return {
           title: 'AniList is having trouble',
           detail: 'The service returned an error. Try again shortly.',
           retryable: true,
+        };
+      case 'cancelled':
+        // Nobody should ever see this: it means a newer request replaced this
+        // one, and the newer one owns the screen.
+        return {
+          title: 'Cancelled',
+          detail: 'That request was replaced by a newer one.',
+          retryable: false,
         };
       case 'unknown':
       default:

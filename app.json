@@ -2,23 +2,24 @@
   "expo": {
     "name": "Cliffhanger",
     "slug": "cliffhanger",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "cliffhanger",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#000000",
+    "backgroundColor": "#0E0D0B",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#000000"
+      "backgroundColor": "#0E0D0B"
     },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.adnaan.cliffhanger",
       "usesAppleSignIn": true,
       "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true,
         "UIBackgroundModes": [
           "remote-notification"
         ]
@@ -26,10 +27,10 @@
     },
     "android": {
       "package": "com.adnaan.cliffhanger",
-      "versionCode": 1,
+      "versionCode": 2,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "backgroundColor": "#000000",
+        "backgroundColor": "#0E0D0B",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -37,7 +38,6 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "RECEIVE_BOOT_COMPLETED",
-        "SCHEDULE_EXACT_ALARM",
         "POST_NOTIFICATIONS"
       ]
     },
@@ -47,6 +47,7 @@
     },
     "plugins": [
       "./plugins/withReleaseSigning",
+      "./plugins/withHighRefreshRate",
       "expo-router",
       "expo-font",
       "expo-localization",
@@ -57,17 +58,18 @@
       [
         "expo-notifications",
         {
-          "color": "#DDB7FF"
+          "color": "#FF4A24"
         }
       ],
       [
         "expo-splash-screen",
         {
           "image": "./assets/splash-icon.png",
-          "backgroundColor": "#000000",
+          "backgroundColor": "#0E0D0B",
           "imageWidth": 180
         }
-      ]
+      ],
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": false

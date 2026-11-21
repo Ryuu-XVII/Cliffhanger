@@ -42,7 +42,11 @@ try {
   await expectDenied('rejects another user entry', () => supabase.from('entries').insert({ ...entry, user_id: '00000000-0000-0000-0000-000000000000', anilist_id: 22 }));
   await expectDenied('rejects client notification receipt', () => supabase.from('notification_receipts').insert({ id: 'client-test', user_id: uid, anilist_id: 21, episode: 1 }));
   if (throwaway) {
-    result = await supabase.rpc('delete_my_account', { target_user_id: uid });
+    // delete_my_account() takes no arguments - it reads the caller from the JWT
+    // so there is no id to tamper with. Passing one made PostgREST fail to
+    // resolve the function at all, so this check could never pass and the
+    // throwaway account was never cleaned up.
+    result = await supabase.rpc('delete_my_account');
     record('account deletion RPC works', !result.error, result.error?.message);
     uid = undefined;
   } else {
@@ -51,7 +55,7 @@ try {
 } catch (error) {
   record('unexpected failure', false, error?.message ?? String(error));
 } finally {
-  if (uid && throwaway) await supabase.rpc('delete_my_account', { target_user_id: uid });
+  if (uid && throwaway) await supabase.rpc('delete_my_account');
   await supabase.auth.signOut();
 }
 const failed = results.filter((result) => !result.passed).length;

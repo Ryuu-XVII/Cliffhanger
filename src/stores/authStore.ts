@@ -1,11 +1,12 @@
 import type { User } from '@supabase/supabase-js';
 import { create } from 'zustand';
 
-import { setAniListToken } from '@/api/anilist';
+import { setAniListToken, setAniListTokenRejectedHandler } from '@/api/anilist';
 import { readJson, writeJson } from '@/api/kv';
 import { clearAniListToken, readAniListToken } from '@/data/auth';
 import { supabase, supabaseConfigured } from '@/data/supabase';
-import { localStore } from '@/data/localStore';
+import { toast } from '@/stores/toastStore';
+import { isGuestUid, localStore } from '@/data/localStore';
 import type { LinkedAccounts } from '@/data/models';
 import { useLibraryStore } from './libraryStore';
 import { useSettingsStore } from './settingsStore';
@@ -68,6 +69,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // respect the account preferences from the first request onward.
     void readAniListToken().then((token) => setAniListToken(token));
 
+    /*
+     * AniList can revoke a token at any time, and the app finds out only when a
+     * request comes back 401. The API client drops it and retries the call
+     * anonymously so nothing breaks; this is the other half - erase it from
+     * storage so it is not restored on the next launch, drop the linked
+     * identity, and say so once rather than leaving a stale "Linked as ..." in
+     * Settings that no longer means anything.
+     */
+    setAniListTokenRejectedHandler(() => {
+      // Erase it unconditionally. Gating this on the linked state left a dead
+      // token in secure storage whenever the two had drifted apart, and it was
+      // then restored on the next launch to be rejected all over again.
+      void clearAniListToken();
+
+      // Only say something if there was an identity to lose. A drifted token
+      // with no linked account is bookkeeping, not news.
+      if (get().linked.anilist === null) return;
+      const linked: LinkedAccounts = { ...get().linked, anilist: null };
+      writeJson(LINKED_KEY, linked);
+      set({ linked });
+      toast.error('Your AniList link expired. Reconnect it in Account settings.');
+    });
+
     if (!supabaseConfigured) {
       const uid = localUid();
       adoptSession(uid);
@@ -78,6 +102,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const applySession = (user: User | null) => {
       const uid = user?.id ?? localUid();
       const previousUid = get().uid;
+      let carriedGuestLibrary = false;
 
       if (previousUid && previousUid !== uid) {
         // Linked credentials are device-local; clear them when the account
@@ -89,8 +114,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
         // Signing into a real account from a guest session: carry the local
         // library across so nothing logged before signup is lost (§5).
-        if (previousUid.startsWith('local-')) {
+        if (isGuestUid(previousUid) && !isGuestUid(uid)) {
           localStore.migrate(previousUid, uid, { overwrite: false });
+          carriedGuestLibrary = true;
         }
       }
 
@@ -102,11 +128,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAnonymous: !user || Boolean(user.is_anonymous),
       });
 
+      // A guest's writes were never queued - there was no account to push them
+      // to - so the migrated library exists only on this device until it is
+      // queued here. Without this the whole pre-signup library silently never
+      // reaches the backend and is lost on reinstall.
+      if (carriedGuestLibrary) useLibraryStore.getState().queueFullResync();
+
       if (user) void useLibraryStore.getState().sync();
     };
     void supabase.auth.getUser().then(({ data }) => applySession(data.user));
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => applySession(session?.user ?? null));
-    return () => listener.subscription.unsubscribe();
+    return () => {
+      setAniListTokenRejectedHandler(null);
+      listener.subscription.unsubscribe();
+    };
   },
 
   setLinked: (patch) => {

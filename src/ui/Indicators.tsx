@@ -1,13 +1,12 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
-import { spring, timing, useReducedMotion } from '@/motion';
+import { motionTiming, useReducedMotion } from '@/motion';
 import { useTheme } from '@/theme/ThemeProvider';
 import { hairline, palette, radii, spacing } from '@/theme/tokens';
 import type { ListStatus } from '@/data/models';
@@ -57,7 +56,7 @@ export function StatusPill({ status, style }: { status: ListStatus; style?: View
       ]}
     >
       <StatusDot status={status} />
-      <Text variant="labelSm" colour={colour} uppercase style={{ marginLeft: spacing.xs + 2 }}>
+      <Text variant="mono" colour={colour} uppercase style={{ marginLeft: spacing.xs + 2 }}>
         {STATUS_LABELS[status]}
       </Text>
     </View>
@@ -133,11 +132,12 @@ export function ProgressBar({
   const reduced = useReducedMotion();
   const target = clamp(value);
   const progress = useSharedValue(target);
+  const previous = useRef(target);
 
   useEffect(() => {
-    progress.value = reduced
-      ? withTiming(target, timing.reduced)
-      : withSpring(target, spring.snappy);
+    if (reduced) progress.value = target;
+    else if (target !== previous.current) progress.value = withTiming(target, motionTiming.reveal);
+    previous.current = target;
   }, [target, reduced, progress]);
 
   const fill = useAnimatedStyle(() => ({
@@ -154,7 +154,7 @@ export function ProgressBar({
         {
           height,
           borderRadius: height / 2,
-          backgroundColor: trackColour ?? 'rgba(255,255,255,0.10)',
+          backgroundColor: trackColour ?? 'rgba(241,233,218,0.2)',
           overflow: 'hidden',
         },
         style ?? {},

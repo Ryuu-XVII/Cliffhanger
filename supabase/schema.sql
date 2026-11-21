@@ -23,6 +23,10 @@ create table if not exists public.devices (
   token text not null,
   platform text not null,
   timezone_offset_minutes integer not null default 0,
+  -- Unix seconds through which this device has already scheduled airing alerts
+  -- itself. The push pipeline skips anything at or before this, so the device
+  -- scheduler and the server cannot both announce the same episode.
+  local_schedule_until bigint not null default 0,
   updated_at timestamptz not null default now(),
   primary key (user_id, token)
 );
@@ -65,3 +69,17 @@ revoke execute on function public.delete_my_account() from public;
 revoke execute on function public.delete_my_account() from anon;
 grant execute on function public.delete_my_account() to authenticated;
 drop function if exists public.delete_my_account(uuid);
+
+-- Indexes the app's own access patterns need. sync.ts pulls a user's entries
+-- filtered by updated_at, which the primary key alone cannot serve.
+create index if not exists entries_user_updated_idx on public.entries (user_id, updated_at);
+
+-- Receipts only need to outlive the notification function's lookback window;
+-- supabase/cron.sql schedules this daily.
+create or replace function public.purge_notification_receipts() returns void
+language sql security definer set search_path = public as $$
+  delete from public.notification_receipts where created_at < now() - interval '7 days';
+$$;
+revoke execute on function public.purge_notification_receipts() from public;
+revoke execute on function public.purge_notification_receipts() from anon;
+revoke execute on function public.purge_notification_receipts() from authenticated;

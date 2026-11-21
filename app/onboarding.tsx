@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -7,6 +8,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { checkPermission, registerPushToken, syncAiringNotifications } from '@/features/notifications/notifications';
 import { markOnboarded } from '@/features/onboarding/state';
+import { MotionReveal } from '@/motion/MotionReveal';
+import { useReducedMotion } from '@/motion/useReducedMotion';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { toast } from '@/stores/toastStore';
 import { spacing } from '@/theme/tokens';
@@ -25,7 +28,7 @@ import type { TitleLanguage } from '@/data/models';
 
 const PAGES = [
   {
-    icon: 'flash' as const,
+    icon: null,
     title: 'One tap logs an episode',
     body: 'Your current shows sit on the home screen. Tap the plus. That is the whole ritual.',
   },
@@ -54,6 +57,7 @@ export default function Onboarding() {
   const router = useRouter();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const { width } = useWindowDimensions();
   const scrollRef = useRef<ScrollView>(null);
   const [page, setPage] = useState(0);
@@ -100,19 +104,19 @@ export default function Onboarding() {
     }
     const target = page + 1;
     setPage(target);
-    scrollRef.current?.scrollTo({ x: target * width, animated: true });
+    scrollRef.current?.scrollTo({ x: target * width, animated: !reducedMotion });
   };
 
   return (
     <Screen>
       <LinearGradient
-        colors={['rgba(132,43,210,0.35)', 'rgba(0,0,0,0)']}
+        colors={['rgba(255,74,36,0.28)', 'rgba(14,13,11,0)']}
         style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 420 }}
       />
 
       <View style={{ paddingTop: insets.top + spacing.sm, paddingHorizontal: spacing.gutter, alignItems: 'flex-end' }}>
         <Pressable onPress={finish} hitSlop={12} accessibilityRole="button" accessibilityLabel="Skip onboarding">
-          <Text variant="labelLg" colour="onSurfaceVariant" uppercase>
+          <Text variant="mono" colour="onSurfaceVariant" uppercase>
             Skip
           </Text>
         </Pressable>
@@ -129,8 +133,9 @@ export default function Onboarding() {
         style={{ flex: 1 }}
       >
         {PAGES.map((item, index) => (
-          <View
+          <MotionReveal
             key={item.title}
+            active={index === page}
             style={{ width, paddingHorizontal: spacing.lg, justifyContent: 'center' }}
           >
             <View
@@ -140,11 +145,22 @@ export default function Onboarding() {
                 borderRadius: 36,
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: 'rgba(255,255,255,0.06)',
+                backgroundColor: colors.surfaceContainerLow,
+                borderWidth: 1,
+                borderColor: colors.surfaceContainerHighest,
                 marginBottom: spacing.lg,
               }}
             >
-              <Ionicons name={item.icon} size={32} color={colors.primary} />
+              {item.icon ? (
+                <Ionicons name={item.icon} size={32} color={colors.primary} />
+              ) : (
+                <Image
+                  source={require('../assets/splash-icon.png')}
+                  style={{ width: 70, height: 70 }}
+                  contentFit="contain"
+                  accessible={false}
+                />
+              )}
             </View>
 
             <Text variant="displayXl" style={{ marginBottom: spacing.md }}>
@@ -189,7 +205,7 @@ export default function Onboarding() {
                 ))}
               </View>
             ) : null}
-          </View>
+          </MotionReveal>
         ))}
       </ScrollView>
 
@@ -205,10 +221,11 @@ export default function Onboarding() {
             <View
               key={item.title}
               style={{
-                width: index === page ? 20 : 6,
-                height: 6,
-                borderRadius: 3,
-                backgroundColor: index === page ? colors.primary : colors.outlineVariant,
+                flex: 1,
+                maxWidth: 48,
+                height: 4,
+                borderRadius: 2,
+                backgroundColor: index <= page ? colors.onSurface : 'rgba(241,233,218,0.22)',
               }}
             />
           ))}
@@ -218,8 +235,13 @@ export default function Onboarding() {
           label={page >= PAGES.length - 1 ? 'Start tracking' : 'Next'}
           onPress={next}
           fullWidth
+          large
         />
       </View>
     </Screen>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

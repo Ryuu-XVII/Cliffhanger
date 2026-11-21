@@ -14,7 +14,10 @@ const MINUTES_PER_MOVIE = 105;
 
 export interface LibraryStats {
   totalEntries: number;
+  /** Anime only. Manga progress is chapters, and counting it here would make
+   *  "days watched" include time nobody spent watching anything. */
   episodesWatched: number;
+  chaptersRead: number;
   minutesWatched: number;
   daysWatched: number;
   meanScore: number | null;
@@ -24,7 +27,8 @@ export interface LibraryStats {
   genreBreakdown: Array<{ genre: string; count: number; share: number }>;
   formatBreakdown: Array<{ format: string; count: number }>;
   scoreHistogram: Array<{ bucket: number; count: number }>;
-  longestRunning: LibraryEntry | null;
+  /** The title rewatched most often, or null when nothing has been. */
+  mostRewatched: LibraryEntry | null;
   rewatchTotal: number;
 }
 
@@ -39,11 +43,12 @@ export function computeStats(entries: LibraryEntry[]): LibraryStats {
   };
 
   let episodesWatched = 0;
+  let chaptersRead = 0;
   let minutesWatched = 0;
   let scoreSum = 0;
   let scoredCount = 0;
   let rewatchTotal = 0;
-  let longestRunning: LibraryEntry | null = null;
+  let mostRewatched: LibraryEntry | null = null;
 
   const genres = new Map<string, number>();
   const formats = new Map<string, number>();
@@ -53,13 +58,22 @@ export function computeStats(entries: LibraryEntry[]): LibraryStats {
     statusCounts[entry.status] += 1;
     rewatchTotal += entry.rewatches;
 
+    const isManga = entry.mediaType === 'MANGA';
     const isMovie = entry.snapshot.format === 'MOVIE';
-    const totalUnits = entry.snapshot.totalEpisodes ?? entry.progress;
+    const totalUnits =
+      (isManga ? entry.snapshot.totalChapters : entry.snapshot.totalEpisodes) ?? entry.progress;
 
     // A rewatch means the whole series was seen again, not the current progress.
     const units = entry.progress + entry.rewatches * totalUnits;
-    episodesWatched += units;
-    minutesWatched += units * (isMovie ? MINUTES_PER_MOVIE : MINUTES_PER_EPISODE);
+
+    if (isManga) {
+      // Chapters are not episodes and have no runtime, so they are counted on
+      // their own and left out of the time estimate entirely.
+      chaptersRead += units;
+    } else {
+      episodesWatched += units;
+      minutesWatched += units * (isMovie ? MINUTES_PER_MOVIE : MINUTES_PER_EPISODE);
+    }
 
     if (entry.score !== null) {
       scoreSum += entry.score;
@@ -75,8 +89,8 @@ export function computeStats(entries: LibraryEntry[]): LibraryStats {
     const format = entry.snapshot.format ?? 'Unknown';
     formats.set(format, (formats.get(format) ?? 0) + 1);
 
-    if (entry.rewatches > 0 && (!longestRunning || entry.rewatches > longestRunning.rewatches)) {
-      longestRunning = entry;
+    if (entry.rewatches > 0 && (!mostRewatched || entry.rewatches > mostRewatched.rewatches)) {
+      mostRewatched = entry;
     }
   }
 
@@ -87,6 +101,7 @@ export function computeStats(entries: LibraryEntry[]): LibraryStats {
   return {
     totalEntries: entries.length,
     episodesWatched,
+    chaptersRead,
     minutesWatched,
     daysWatched: minutesWatched / 60 / 24,
     meanScore: scoredCount > 0 ? scoreSum / scoredCount : null,
@@ -105,7 +120,7 @@ export function computeStats(entries: LibraryEntry[]): LibraryStats {
       .map(([format, count]) => ({ format, count }))
       .sort((a, b) => b.count - a.count),
     scoreHistogram: histogram.map((count, index) => ({ bucket: index * 10 + 10, count })),
-    longestRunning,
+    mostRewatched,
     rewatchTotal,
   };
 }

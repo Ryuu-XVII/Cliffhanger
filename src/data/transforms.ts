@@ -2,7 +2,7 @@ import type { AniListMedia, AniListMediaLite } from '@/api/anilist/types';
 import type { EntrySnapshot, ListStatus, MediaType } from './models';
 
 /**
- * §4.5.3 - Firestore stores IDs plus a minimal denormalised snapshot, never a
+ * §4.5.3 - the backend stores ids plus a minimal denormalised snapshot, never a
  * copy of the catalogue. This is the single place a snapshot is built, so the
  * shape can never drift between search, detail and import.
  */
@@ -16,6 +16,7 @@ export function toSnapshot(media: AniListMediaLite | AniListMedia): EntrySnapsho
     coverImage: media.coverImage?.extraLarge ?? media.coverImage?.large ?? media.coverImage?.medium ?? null,
     bannerImage: media.bannerImage ?? null,
     totalEpisodes: media.episodes ?? null,
+    episodeMinutes: media.duration ?? null,
     format: media.format ?? null,
     airingStatus: media.status ?? null,
     nextAiringAt: media.nextAiringEpisode?.airingAt ?? null,

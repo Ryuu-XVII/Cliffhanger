@@ -1,145 +1,135 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { useCallback, useMemo } from 'react';
-import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
+import { useIsFocused, useRouter } from 'expo-router';
+import { memo, useCallback, useMemo, useRef } from 'react';
+import {
+  FlatList, Pressable, StyleSheet, useWindowDimensions, View,
+  type ListRenderItemInfo, type NativeScrollEvent, type NativeSyntheticEvent,
+} from 'react-native';
 
-import { useDiscoverShelf, useGenres, useSeasonBrowse } from '@/api/hooks';
+import { useDiscoverShelf, useGenres, useSeasonBrowse, type DiscoverShelfId } from '@/api/hooks';
+import { useOnline } from '@/api/useOnline';
 import type { AniListMediaLite } from '@/api/anilist/types';
 import { MediaCard } from '@/features/catalogue/MediaCard';
 import { SeasonTile } from '@/features/discover/components/SeasonTile';
+import { MotionReveal } from '@/motion/MotionReveal';
 import { displayName, useAuthStore } from '@/stores/authStore';
 import { currentSeason, seasonLabel } from '@/utils/season';
 import { hairline, radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Chip } from '@/ui/Chip';
 import { ScreenHeader, SectionHeader } from '@/ui/Header';
-import { PullToRefresh } from '@/ui/PullToRefresh';
+import { useRefreshControl } from '@/ui/PullToRefresh';
 import { Screen, useTabBarClearance } from '@/ui/Screen';
-import { SkeletonCard } from '@/ui/Skeleton';
+import { Skeleton, SkeletonCard } from '@/ui/Skeleton';
 import { ErrorState } from '@/ui/States';
+import { Glyph } from '@/ui/Icon';
 import { Text } from '@/ui/Text';
 
-/**
- * F-09 discovery shelves plus the F-01 search entry point and the F-08 season
- * grid. Every shelf has its own loading and error state so one failing request
- * never takes the screen down with it.
- */
+const SECTIONS = [
+  'trending', 'popularNow', 'season', 'topRated', 'topMovies', 'airingSoon', 'topManga', 'genres',
+] as const;
+type Section = (typeof SECTIONS)[number];
+type RailOffsets = Partial<Record<DiscoverShelfId, number>>;
 
-const RAIL_CARD_MAX_WIDTH = 168;
-const RAIL_CARD_WIDTH_RATIO = 0.42;
+const SHELF_TITLES: Record<DiscoverShelfId, string> = {
+  trending: 'Trending now',
+  popularNow: 'Popular now',
+  topRated: 'Top rated',
+  topMovies: 'Top movies',
+  airingSoon: 'Airing soon',
+  topManga: 'Manga',
+};
+const DEFAULT_GENRES = ['Action', 'Romance', 'Sci-Fi', 'Fantasy', 'Comedy', 'Drama', 'Slice of Life', 'Horror', 'Mecha'];
+const RAIL_GAP = spacing.sm + 4;
 const MAX_RAIL_ITEMS = 15;
 const SEASON_PREVIEW_TILES = 4;
-const MAX_GENRE_CHIPS = 18;
+const keyForSection = (section: Section) => section;
+const keyForMedia = (media: AniListMediaLite) => String(media.id);
 
 export default function DiscoverScreen() {
   const router = useRouter();
+  const focused = useIsFocused();
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const clearance = useTabBarClearance();
-  const scrollY = useSharedValue(0);
   const name = useAuthStore(displayName);
-
+  const online = useOnline();
+  const railOffsets = useRef<RailOffsets>({});
   const season = useMemo(() => currentSeason(), []);
+  const seasonName = seasonLabel(season);
 
-  const trending = useDiscoverShelf('trending');
-  const topRated = useDiscoverShelf('topRated');
-  const topMovies = useDiscoverShelf('topMovies');
-  const airingSoon = useDiscoverShelf('airingSoon');
+  const shelves = {
+    trending: useDiscoverShelf('trending'),
+    popularNow: useDiscoverShelf('popularNow'),
+    topRated: useDiscoverShelf('topRated'),
+    topMovies: useDiscoverShelf('topMovies'),
+    airingSoon: useDiscoverShelf('airingSoon'),
+    topManga: useDiscoverShelf('topManga'),
+  };
   const seasonal = useSeasonBrowse(season.season, season.year);
   const genres = useGenres();
+  const seasonalItems = useMemo(
+    () => seasonal.data?.pages.flatMap((page) => page.items).slice(0, SEASON_PREVIEW_TILES) ?? [],
+    [seasonal.data],
+  );
 
-  const railCardWidth = Math.min(RAIL_CARD_MAX_WIDTH, width * RAIL_CARD_WIDTH_RATIO);
+  const refreshControl = useRefreshControl(
+    () => Promise.all([...Object.values(shelves).map((shelf) => shelf.refetch()), seasonal.refetch()]),
+  );
+
+  const openShelf = useCallback(
+    (shelf: DiscoverShelfId) => router.push({ pathname: '/season', params: { shelf } }),
+    [router],
+  );
+
+  const railCardWidth = Math.min(168, width * 0.42);
+  const railBatch = Math.ceil(width / (railCardWidth + RAIL_GAP)) + 1;
   const seasonTileWidth = (width - spacing.gutter * 2 - spacing.sm) / 2;
 
-  const refetchTrending = trending.refetch;
-  const refetchTopRated = topRated.refetch;
-  const refetchTopMovies = topMovies.refetch;
-  const refetchAiringSoon = airingSoon.refetch;
-  const refetchSeasonal = seasonal.refetch;
+  function renderSection({ item }: ListRenderItemInfo<Section>) {
+    if (item === 'genres') {
+      return (
+        <View style={styles.section}>
+          <SectionHeader title="Browse by genre" />
+          <View style={styles.grid}>
+            {(genres.data ?? DEFAULT_GENRES).slice(0, 18).map((genre) => (
+              <Chip
+                key={genre}
+                label={genre}
+                nativeFeedback
+                haptic={false}
+                onPress={() => router.push({ pathname: '/season', params: { genre } })}
+              />
+            ))}
+          </View>
+        </View>
+      );
+    }
 
-  const onRefresh = useCallback(async () => {
-    await Promise.all([
-      refetchTrending(),
-      refetchTopRated(),
-      refetchTopMovies(),
-      refetchAiringSoon(),
-      refetchSeasonal(),
-    ]);
-  }, [refetchTrending, refetchTopRated, refetchTopMovies, refetchAiringSoon, refetchSeasonal]);
-
-  const seasonalItems =
-    seasonal.data?.pages.flatMap((page) => page.items).slice(0, SEASON_PREVIEW_TILES) ?? [];
-
-  return (
-    <Screen>
-      <ScreenHeader title="Discover" onAvatarPress={() => router.push('/(tabs)/profile')} avatarLabel={name} />
-
-      <PullToRefresh
-        onRefresh={onRefresh}
-        scrollYRef={scrollY}
-        contentContainerStyle={{ paddingBottom: clearance }}
-        showsVerticalScrollIndicator={false}
-      >
-        <Pressable
-          onPress={() => router.push('/search')}
-          accessibilityRole="search"
-          accessibilityLabel="Search titles"
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            marginHorizontal: spacing.gutter,
-            marginBottom: spacing.xl,
-            paddingHorizontal: spacing.md,
-            height: 52,
-            borderRadius: radii.full,
-            borderWidth: 1,
-            borderColor: hairline,
-            backgroundColor: colors.surfaceContainerLow,
-          }}
-        >
-          <Ionicons name="search" size={20} color={colors.onSurfaceVariant} />
-          <Text variant="bodyLg" colour="onSurfaceVariant" style={{ marginLeft: spacing.sm + 2 }}>
-            Search titles...
-          </Text>
-        </Pressable>
-
-        <Rail
-          title="Trending now"
-          query={trending}
-          cardWidth={railCardWidth}
-          scrollY={scrollY}
-          onSeeAll={() => router.push({ pathname: '/season', params: { shelf: 'trending' } })}
-        />
-
-        <View style={{ marginTop: spacing.xl }}>
+    if (item === 'season') {
+      if (seasonal.isError && !online) return null;
+      return (
+        <View style={styles.section}>
           <SectionHeader
-            title={seasonLabel(season)}
+            title={seasonName}
             actionLabel="See all"
-            onAction={() =>
-              router.push({
-                pathname: '/season',
-                params: { season: season.season, year: String(season.year) },
-              })
-            }
+            onAction={() => router.push({
+              pathname: '/season',
+              params: { season: season.season, year: String(season.year) },
+            })}
           />
-
           {seasonal.isError ? (
             <ErrorState error={seasonal.error} onRetry={() => void seasonal.refetch()} compact />
           ) : (
-            <View
-              style={{
-                flexDirection: 'row',
-                flexWrap: 'wrap',
-                paddingHorizontal: spacing.gutter,
-                gap: spacing.sm,
-              }}
-            >
+            <View style={styles.grid}>
               {seasonal.isLoading
                 ? Array.from({ length: SEASON_PREVIEW_TILES }, (_, index) => (
-                    <View key={index} style={{ width: seasonTileWidth }}>
-                      <SkeletonCard width={seasonTileWidth} />
-                    </View>
+                    <Skeleton
+                      key={index}
+                      width={seasonTileWidth}
+                      height={seasonTileWidth * 0.62 + spacing.xl * 2}
+                      animated={false}
+                    />
                   ))
                 : seasonalItems.map((media) => (
                     <SeasonTile key={media.id} media={media} width={seasonTileWidth} />
@@ -147,108 +137,188 @@ export default function DiscoverScreen() {
             </View>
           )}
         </View>
+      );
+    }
 
-        <Rail
-          title="Top rated"
-          query={topRated}
-          cardWidth={railCardWidth}
-          scrollY={scrollY}
-          style={{ marginTop: spacing.xl }}
-        />
-        <Rail
-          title="Top movies"
-          query={topMovies}
-          cardWidth={railCardWidth}
-          scrollY={scrollY}
-          style={{ marginTop: spacing.xl }}
-        />
-        <Rail
-          title="Airing soon"
-          query={airingSoon}
-          cardWidth={railCardWidth}
-          scrollY={scrollY}
-          style={{ marginTop: spacing.xl }}
-        />
+    const shelf = shelves[item];
+    if (shelf.isError && !online) return null;
+    return (
+      <Rail
+        shelf={item}
+        items={shelf.data?.items}
+        isLoading={shelf.isLoading}
+        isError={shelf.isError}
+        error={shelf.error}
+        refetch={shelf.refetch}
+        cardWidth={railCardWidth}
+        batchSize={railBatch}
+        offsets={railOffsets.current}
+        onSeeAll={openShelf}
+      />
+    );
+  }
 
-        <View style={{ marginTop: spacing.xl }}>
-          <SectionHeader title="Browse by genre" />
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: spacing.sm,
-              paddingHorizontal: spacing.gutter,
-            }}
-          >
-            {(genres.data ?? DEFAULT_GENRES).slice(0, MAX_GENRE_CHIPS).map((genre) => (
-              <Chip
-                key={genre}
-                label={genre}
-                onPress={() => router.push({ pathname: '/season', params: { genre } })}
-              />
-            ))}
+  return (
+    <Screen motion="none">
+      <MotionReveal active={focused} distance={4}>
+        <ScreenHeader
+          overline={seasonName}
+          title="Discover"
+          onAvatarPress={() => router.push('/(tabs)/profile')}
+          avatarLabel={name}
+        />
+      </MotionReveal>
+      <FlatList
+        data={SECTIONS}
+        keyExtractor={keyForSection}
+        renderItem={renderSection}
+        initialNumToRender={3}
+        maxToRenderPerBatch={3}
+        windowSize={3}
+        refreshControl={refreshControl}
+        contentContainerStyle={{ paddingBottom: clearance }}
+        showsVerticalScrollIndicator={false}
+        ListHeaderComponent={
+          <View>
+            <Pressable
+              onPress={() => router.push('/search')}
+              accessibilityRole="search"
+              accessibilityLabel="Search titles"
+              style={[styles.search, { backgroundColor: colors.surfaceContainerLow }]}
+            >
+              <Glyph name="search" size={20} color={colors.onSurfaceVariant} />
+              <Text variant="bodyLg" colour="onSurfaceVariant" style={{ marginLeft: spacing.sm + 2 }}>
+                Search titles...
+              </Text>
+            </Pressable>
+            {!online ? (
+              <View
+                style={[styles.offline, {
+                  backgroundColor: colors.surfaceContainerLow,
+                  borderColor: colors.surfaceContainerHighest,
+                }]}
+                accessibilityLiveRegion="polite"
+              >
+                <Ionicons name="cloud-offline-outline" size={18} color={colors.onSurfaceVariant} />
+                <Text variant="bodyMd" colour="onSurfaceVariant" style={{ flex: 1, marginLeft: spacing.sm }}>
+                  You are offline. Your library still works - Discover needs a connection.
+                </Text>
+              </View>
+            ) : null}
           </View>
-        </View>
-      </PullToRefresh>
+        }
+      />
     </Screen>
   );
 }
 
-/** Shown while the genre collection loads, and if it fails outright. */
-const DEFAULT_GENRES = [
-  'Action',
-  'Romance',
-  'Sci-Fi',
-  'Fantasy',
-  'Comedy',
-  'Drama',
-  'Slice of Life',
-  'Horror',
-  'Mecha',
-];
-
-interface RailQuery {
-  data?: { items: AniListMediaLite[] } | undefined;
+const Rail = memo(function Rail({
+  shelf, items, isLoading, isError, error, refetch, cardWidth, batchSize, offsets, onSeeAll,
+}: {
+  shelf: DiscoverShelfId;
+  items?: AniListMediaLite[];
   isLoading: boolean;
   isError: boolean;
   error: unknown;
   refetch: () => unknown;
-}
-
-function Rail({
-  title,
-  query,
-  cardWidth,
-  scrollY,
-  onSeeAll,
-  style,
-}: {
-  title: string;
-  query: RailQuery;
   cardWidth: number;
-  scrollY: ReturnType<typeof useSharedValue<number>>;
-  onSeeAll?: () => void;
-  style?: object;
+  batchSize: number;
+  offsets: RailOffsets;
+  onSeeAll: (shelf: DiscoverShelfId) => void;
 }) {
-  return (
-    <View style={style}>
-      <SectionHeader title={title} actionLabel={onSeeAll ? 'See all' : undefined} onAction={onSeeAll} />
+  const cards = useMemo(() => items?.slice(0, MAX_RAIL_ITEMS) ?? [], [items]);
+  const savedOffset = useRef(offsets[shelf] ?? 0).current;
+  const stride = cardWidth + RAIL_GAP;
+  const initialIndex = Math.min(cards.length - 1, Math.floor(savedOffset / stride));
+  const saveOffset = useCallback(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    // Retain a shelf position across virtualization without subscribing to each frame.
+    offsets[shelf] = Math.max(0, nativeEvent.contentOffset.x);
+  }, [offsets, shelf]);
+  const renderCard = useCallback(
+    ({ item }: ListRenderItemInfo<AniListMediaLite>) => <MediaCard media={item} width={cardWidth} thumbnail />,
+    [cardWidth],
+  );
+  const getItemLayout = useCallback(
+    (_data: ArrayLike<AniListMediaLite> | null | undefined, index: number) => ({
+      length: cardWidth,
+      offset: spacing.gutter + index * stride,
+      index,
+    }),
+    [cardWidth, stride],
+  );
 
-      {query.isError ? (
-        <ErrorState error={query.error} onRetry={() => query.refetch()} compact />
+  return (
+    <View style={shelf === 'trending' ? undefined : styles.section}>
+      <SectionHeader title={SHELF_TITLES[shelf]} actionLabel="See all" onAction={() => onSeeAll(shelf)} />
+      {isError ? (
+        <ErrorState error={error} onRetry={() => refetch()} compact />
+      ) : isLoading ? (
+        <View style={styles.railPlaceholder}>
+          {[0, 1, 2].map((index) => <SkeletonCard key={index} width={cardWidth} animated={false} />)}
+        </View>
       ) : (
-        <ScrollView
+        <FlatList
           horizontal
+          data={cards}
+          renderItem={renderCard}
+          keyExtractor={keyForMedia}
+          getItemLayout={getItemLayout}
+          ItemSeparatorComponent={RailSeparator}
+          initialNumToRender={batchSize}
+          initialScrollIndex={initialIndex > 0 ? initialIndex : undefined}
+          contentOffset={initialIndex >= 0 && savedOffset > 0 ? { x: savedOffset, y: 0 } : undefined}
+          onScrollEndDrag={saveOffset}
+          onMomentumScrollEnd={saveOffset}
+          maxToRenderPerBatch={batchSize}
+          windowSize={3}
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: spacing.gutter, gap: spacing.sm + 4 }}
-        >
-          {query.isLoading
-            ? [0, 1, 2].map((index) => <SkeletonCard key={index} width={cardWidth} />)
-            : (query.data?.items ?? []).slice(0, MAX_RAIL_ITEMS).map((media) => (
-                <MediaCard key={media.id} media={media} width={cardWidth} scrollY={scrollY} />
-              ))}
-        </ScrollView>
+          contentContainerStyle={styles.rail}
+        />
       )}
     </View>
   );
+});
+
+function RailSeparator() {
+  return <View style={styles.railGap} />;
 }
+
+const styles = StyleSheet.create({
+  section: { marginTop: spacing.xl },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: spacing.gutter,
+    gap: spacing.sm,
+  },
+  rail: { paddingHorizontal: spacing.gutter },
+  railGap: { width: RAIL_GAP },
+  railPlaceholder: {
+    flexDirection: 'row',
+    gap: RAIL_GAP,
+    paddingHorizontal: spacing.gutter,
+    overflow: 'hidden',
+  },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: spacing.gutter,
+    marginBottom: spacing.xl,
+    paddingHorizontal: spacing.md + 2,
+    height: 56,
+    borderRadius: radii.full,
+    borderWidth: 1,
+    borderColor: hairline,
+  },
+  offline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: spacing.gutter,
+    marginBottom: spacing.xl,
+    padding: spacing.md,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+  },
+});
+
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

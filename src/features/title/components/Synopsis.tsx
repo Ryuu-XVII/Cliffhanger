@@ -1,16 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { LayoutAnimation, Platform, Pressable, UIManager, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
-import { useReducedMotion } from '@/motion';
+import { MotionReveal } from '@/motion/MotionReveal';
 import { stripHtml } from '@/data/transforms';
 import { radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Text } from '@/ui/Text';
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
 
 /**
  * F-02 synopsis with a read-more affordance. AniList descriptions carry stray
@@ -18,46 +14,39 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
  */
 export function Synopsis({ description }: { description: string | null | undefined }) {
   const { colors } = useTheme();
-  const reduced = useReducedMotion();
   const [expanded, setExpanded] = useState(false);
 
   const text = stripHtml(description);
   if (!text) return null;
-
-  const toggle = () => {
-    if (!reduced) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setExpanded((value) => !value);
-  };
 
   return (
     <View
       style={{
         marginHorizontal: spacing.gutter,
         padding: spacing.md,
-        borderRadius: radii.md,
+        borderRadius: radii.lg,
         backgroundColor: colors.surfaceContainerLow,
+        borderWidth: 1,
+        borderColor: colors.surfaceContainerHighest,
       }}
     >
       <Text variant="headlineSm">Synopsis</Text>
 
-      <Text
-        variant="bodyMd"
-        colour="onSurfaceVariant"
-        numberOfLines={expanded ? undefined : 4}
-        style={{ marginTop: spacing.sm }}
-      >
-        {text}
-      </Text>
+      <MotionReveal active={expanded} distance={0} style={{ marginTop: spacing.sm }}>
+        <Text variant="bodyMd" colour="onSurfaceVariant" numberOfLines={expanded ? undefined : 4}>
+          {text}
+        </Text>
+      </MotionReveal>
 
       <Pressable
-        onPress={toggle}
+        onPress={() => setExpanded((value) => !value)}
         hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel={expanded ? 'Show less' : 'Read more'}
         accessibilityState={{ expanded }}
         style={{ flexDirection: 'row', alignItems: 'center', marginTop: spacing.sm }}
       >
-        <Text variant="labelLg" colour={colors.primary} uppercase>
+        <Text variant="mono" colour={colors.primary} uppercase>
           {expanded ? 'Show less' : 'Read more'}
         </Text>
         <Ionicons

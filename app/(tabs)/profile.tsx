@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import React, { useMemo } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -45,16 +46,18 @@ export default function ProfileScreen() {
   }
 
   return (
-    <Screen>
-      <ScreenHeader title="Profile" />
+    <Screen motion="tab">
+      <ScreenHeader overline="Your corner" title="You" />
 
       <ScrollView contentContainerStyle={{ paddingBottom: clearance }} showsVerticalScrollIndicator={false}>
         <View
           style={{
             marginHorizontal: spacing.gutter,
             padding: spacing.lg,
-            borderRadius: radii.md,
+            borderRadius: radii.lg,
             backgroundColor: colors.surfaceContainerLow,
+            borderWidth: 1,
+            borderColor: colors.surfaceContainerHighest,
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -102,10 +105,16 @@ export default function ProfileScreen() {
         <View style={{ flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.gutter, marginTop: spacing.md }}>
           <StatTile label="Titles" value={String(stats.totalEntries)} />
           <StatTile label="Episodes" value={String(stats.episodesWatched)} />
-          <StatTile
-            label="Days"
-            value={stats.daysWatched >= 1 ? stats.daysWatched.toFixed(1) : stats.daysWatched.toFixed(2)}
-          />
+          {stats.chaptersRead > 0 ? (
+            <StatTile label="Chapters" value={String(stats.chaptersRead)} />
+          ) : (
+            <StatTile
+              label="Days"
+              value={
+                stats.daysWatched >= 1 ? stats.daysWatched.toFixed(1) : stats.daysWatched.toFixed(2)
+              }
+            />
+          )}
         </View>
 
         <Group title="Your library">
@@ -165,7 +174,7 @@ export default function ProfileScreen() {
           align="center"
           style={{ marginTop: spacing.xl }}
         >
-          Cliffhanger 1.0 · Data from AniList and MyAnimeList
+          {`Cliffhanger ${Constants.expoConfig?.version ?? ''} · Data from AniList and MyAnimeList`}
         </Text>
       </ScrollView>
     </Screen>
@@ -179,12 +188,14 @@ function StatTile({ label, value }: { label: string; value: string }) {
       style={{
         flex: 1,
         padding: spacing.md,
-        borderRadius: radii.md,
+        borderRadius: radii.lg,
         backgroundColor: colors.surfaceContainerLow,
+        borderWidth: 1,
+        borderColor: colors.surfaceContainerHighest,
       }}
     >
       <Text variant="headlineMd">{value}</Text>
-      <Text variant="labelSm" colour="onSurfaceVariant" uppercase>
+      <Text variant="mono" colour="onSurfaceVariant" uppercase>
         {label}
       </Text>
     </View>
@@ -195,7 +206,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   return (
     <View style={{ marginTop: spacing.xl }}>
       <Text
-        variant="labelLg"
+        variant="mono"
         colour="onSurfaceVariant"
         uppercase
         style={{ paddingHorizontal: spacing.gutter, marginBottom: spacing.sm }}
@@ -208,3 +219,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
     </View>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

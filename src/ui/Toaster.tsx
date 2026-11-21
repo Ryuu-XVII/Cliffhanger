@@ -67,7 +67,7 @@ function ToastRow({
       accessibilityLiveRegion="polite"
       style={{ marginTop: spacing.sm }}
     >
-      <Glass radius={radii.md} style={{ borderColor: hairline }}>
+      <Glass radius={radii.lg} style={{ borderColor: hairline }}>
         <View style={styles.row}>
           <View style={[styles.tone, { backgroundColor: toneColour }]} />
           <Text variant="bodyMd" style={{ flex: 1, marginHorizontal: spacing.md }} numberOfLines={2}>
@@ -85,7 +85,7 @@ function ToastRow({
               accessibilityLabel={toast.action.label}
               style={{ paddingHorizontal: spacing.sm, paddingVertical: spacing.xs }}
             >
-              <Text variant="labelLg" colour={colors.primary} uppercase>
+              <Text variant="mono" colour={colors.primary} uppercase>
                 {toast.action.label}
               </Text>
             </Pressable>

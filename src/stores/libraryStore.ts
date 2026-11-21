@@ -2,18 +2,19 @@ import { create } from 'zustand';
 
 import type { AniListMedia, AniListMediaLite } from '@/api/anilist/types';
 import { scheduleAutoSync } from '@/data/autoSync';
-import { localStore } from '@/data/localStore';
+import { isGuestUid, localStore } from '@/data/localStore';
 import {
   ACTIVE_STATUSES,
   emptyEntry,
   isActiveEntry,
   type CustomList,
+  type EntrySnapshot,
   type LibraryEntry,
   type ListStatus,
   type MediaType,
 } from '@/data/models';
 import { syncNow } from '@/data/sync';
-import { enqueue, pendingCount, type SyncOp } from '@/data/syncQueue';
+import { enqueueMany, pendingCount, type SyncOp } from '@/data/syncQueue';
 import { mediaTypeOf, toSnapshot } from '@/data/transforms';
 
 /**
@@ -47,9 +48,30 @@ interface LibraryState {
   /**
    * Writes an entry back verbatim - used by undo and by the AniList import.
    * Pass 'anilist' as the origin when the entry came from AniList so F-23's
-   * write-back does not immediately push it straight back out again.
+   * write-back does not immediately push it straight back out again, and
+   * `preserveUpdatedAt` when the caller's timestamp is the meaningful one: an
+   * import carries the remote edit time, and re-stamping it would make every
+   * imported row look locally newer and be skipped on the next import.
    */
-  restore: (entry: LibraryEntry, origin?: SyncOrigin) => void;
+  restore: (entry: LibraryEntry, options?: RestoreOptions) => void;
+  /** Batched `restore` - one store write and one queue write for the whole set. */
+  restoreMany: (entries: LibraryEntry[], options?: RestoreOptions) => void;
+  /**
+   * Merges fresh AniList data into the denormalised catalogue snapshot.
+   *
+   * A snapshot is captured once when a title is added and was never updated
+   * again, so a series added while airing kept `totalEpisodes: null` forever -
+   * which silently disables auto-complete, the progress bar and the airing
+   * sort for it, permanently. Callers pass only the fields they actually know,
+   * so a partial source (an airing row) cannot blank out a richer one.
+   *
+   * Deliberately does not stamp `updatedAt` or queue a sync: this is cache
+   * data, not a user edit, and treating it as one would make merely opening a
+   * screen fight the last-write-wins rule on every other device.
+   */
+  refreshSnapshot: (anilistId: number, patch: Partial<EntrySnapshot>) => void;
+  /** Queues every local entry and list for upload - used on guest sign-in. */
+  queueFullResync: () => void;
 
   setStatus: (anilistId: number, status: ListStatus) => void;
   setProgress: (anilistId: number, progress: number) => ProgressOutcome;
@@ -60,6 +82,11 @@ interface LibraryState {
   renameList: (id: string, name: string) => void;
   deleteList: (id: string) => void;
   toggleListMembership: (anilistId: number, listId: string) => void;
+}
+
+export interface RestoreOptions {
+  origin?: SyncOrigin;
+  preserveUpdatedAt?: boolean;
 }
 
 export interface ProgressOutcome {
@@ -79,6 +106,8 @@ const NO_OP: ProgressOutcome = {
 };
 
 export const useLibraryStore = create<LibraryState>((set, get) => {
+  let activeSync: { uid: string; repeat: boolean } | null = null;
+
   function persist(entries: Record<string, LibraryEntry>): void {
     const uid = get().uid;
     if (uid) localStore.writeEntries(uid, entries);
@@ -93,25 +122,40 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     scheduleAutoSync(() => void get().sync());
   }
 
-  function queueOp(op: Omit<SyncOp, 'queuedAt' | 'attempts' | 'lastError'>): void {
+  type PendingOp = Omit<SyncOp, 'queuedAt' | 'attempts' | 'lastError'>;
+
+  /**
+   * A guest has no account to push to, so queueing their writes only inflates a
+   * "N changes waiting to sync" badge that can never clear - the sync pass
+   * skips guest uids outright. Nothing is lost by not queueing: signing in
+   * migrates the library and `queueFullResync` enqueues the whole thing then.
+   */
+  function queueOps(ops: PendingOp[]): void {
     const uid = get().uid;
-    if (!uid) return;
-    enqueue(uid, op);
+    if (!uid || isGuestUid(uid) || ops.length === 0) return;
+    enqueueMany(uid, ops);
     set({ pending: pendingCount(uid) });
     autoSync();
   }
 
-  function queueEntry(entry: LibraryEntry, origin: SyncOrigin = 'local'): void {
-    queueOp({
-      key: `entry:${entry.anilistId}`,
-      type: 'entry.upsert',
-      payload: entry,
-      origin,
-    });
+  function queueOp(op: PendingOp): void {
+    queueOps([op]);
   }
 
-  function commit(entry: LibraryEntry, origin: SyncOrigin = 'local'): LibraryEntry {
-    const stamped = { ...entry, updatedAt: Date.now() };
+  function entryOp(entry: LibraryEntry, origin: SyncOrigin = 'local'): PendingOp {
+    return { key: `entry:${entry.anilistId}`, type: 'entry.upsert', payload: entry, origin };
+  }
+
+  function queueEntry(entry: LibraryEntry, origin: SyncOrigin = 'local'): void {
+    queueOp(entryOp(entry, origin));
+  }
+
+  function commit(
+    entry: LibraryEntry,
+    origin: SyncOrigin = 'local',
+    preserveUpdatedAt = false,
+  ): LibraryEntry {
+    const stamped = preserveUpdatedAt ? entry : { ...entry, updatedAt: Date.now() };
     const entries = { ...get().entries, [String(stamped.anilistId)]: stamped };
     set({ entries });
     persist(entries);
@@ -130,35 +174,47 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     conflictWarning: null,
 
     hydrate: (uid) => {
+      if (get().uid !== uid) activeSync = null;
       const meta = localStore.readMeta(uid);
       set({
         uid,
         entries: localStore.readEntries(uid),
         lists: localStore.readLists(uid),
         pending: pendingCount(uid),
+        syncing: activeSync !== null,
         lastSyncedAt: meta.lastSyncedAt,
         hydrated: true,
       });
     },
 
-    clearSession: () =>
+    clearSession: () => {
+      activeSync = null;
       set({
         uid: null,
         entries: {},
         lists: [],
         pending: 0,
+        syncing: false,
         hydrated: false,
         lastSyncedAt: null,
         conflictWarning: null,
-      }),
+      });
+    },
 
     sync: async () => {
       const uid = get().uid;
-      if (!uid || get().syncing) return;
+      if (!uid) return;
+      if (activeSync?.uid === uid) {
+        activeSync.repeat = true;
+        return;
+      }
 
+      const pass = { uid, repeat: false };
+      activeSync = pass;
       set({ syncing: true });
       try {
         const result = await syncNow(uid);
+        if (activeSync !== pass) return;
         const meta = localStore.readMeta(uid);
         set({
           entries: localStore.readEntries(uid),
@@ -171,7 +227,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
               : get().conflictWarning,
         });
       } finally {
-        set({ syncing: false });
+        if (activeSync === pass) {
+          activeSync = null;
+          set({ syncing: false });
+          if (pass.repeat) autoSync();
+        }
       }
     },
 
@@ -212,8 +272,55 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       return commit({ ...entry, ...patch });
     },
 
-    restore: (entry, origin = 'local') => {
-      commit(entry, origin);
+    restore: (entry, options = {}) => {
+      commit(entry, options.origin ?? 'local', options.preserveUpdatedAt ?? false);
+    },
+
+    restoreMany: (incoming, options = {}) => {
+      if (incoming.length === 0) return;
+      const origin = options.origin ?? 'local';
+      const preserve = options.preserveUpdatedAt ?? false;
+      const now = Date.now();
+
+      const entries = { ...get().entries };
+      const ops: PendingOp[] = [];
+      for (const entry of incoming) {
+        const stamped = preserve ? entry : { ...entry, updatedAt: now };
+        entries[String(stamped.anilistId)] = stamped;
+        ops.push(entryOp(stamped, origin));
+      }
+
+      set({ entries });
+      persist(entries);
+      queueOps(ops);
+    },
+
+    refreshSnapshot: (anilistId, patch) => {
+      const key = String(anilistId);
+      const entry = get().entries[key];
+      if (!entry) return;
+
+      const snapshot = { ...entry.snapshot, ...patch };
+      // Cheap equality guard: this runs on every detail render and on every
+      // airing refresh, and a no-op write would churn storage and re-render
+      // the library for nothing.
+      if (JSON.stringify(entry.snapshot) === JSON.stringify(snapshot)) return;
+
+      const entries = { ...get().entries, [key]: { ...entry, snapshot } };
+      set({ entries });
+      persist(entries);
+    },
+
+    queueFullResync: () => {
+      const state = get();
+      queueOps([
+        ...Object.values(state.entries).map((entry) => entryOp(entry)),
+        ...state.lists.map((list) => ({
+          key: `list:${list.id}`,
+          type: 'list.upsert' as const,
+          payload: list,
+        })),
+      ]);
     },
 
     setStatus: (anilistId, status) => {
@@ -280,24 +387,25 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
 
       // Drop the membership from every entry so nothing points at a dead list.
       const entries = { ...get().entries };
-      let changed = false;
+      const ops: PendingOp[] = [];
       for (const [key, entry] of Object.entries(entries)) {
         if (entry.customListIds.includes(id)) {
-          entries[key] = {
+          const next: LibraryEntry = {
             ...entry,
             customListIds: entry.customListIds.filter((listId) => listId !== id),
             updatedAt: Date.now(),
           };
-          changed = true;
-          queueEntry(entries[key] as LibraryEntry);
+          entries[key] = next;
+          ops.push(entryOp(next));
         }
       }
-      if (changed) {
+      if (ops.length > 0) {
         set({ entries });
         persist(entries);
       }
 
-      queueOp({ key: `list:${id}`, type: 'list.delete', payload: id });
+      ops.push({ key: `list:${id}`, type: 'list.delete', payload: id });
+      queueOps(ops);
     },
 
     toggleListMembership: (anilistId, listId) => {

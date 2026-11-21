@@ -113,7 +113,7 @@ export function IncrementButton({
             width: size,
             height: size,
             borderRadius: size / 2,
-            backgroundColor: disabled ? 'rgba(255,255,255,0.08)' : colors.primary,
+            backgroundColor: disabled ? 'rgba(241,233,218,0.08)' : colors.inverseSurface,
             alignItems: 'center',
             justifyContent: 'center',
             borderWidth: StyleSheet.hairlineWidth,
@@ -123,7 +123,7 @@ export function IncrementButton({
           <Ionicons
             name="add"
             size={size * 0.46}
-            color={disabled ? colors.outline : colors.onPrimary}
+            color={disabled ? colors.outline : colors.inverseOnSurface}
           />
         </Pressable>
       </Animated.View>
@@ -234,7 +234,7 @@ export function EpisodeCounter({
             </Text>
           </Text>
         </Animated.View>
-        <Text variant="labelSm" colour="onSurfaceVariant" uppercase>
+        <Text variant="mono" colour="onSurfaceVariant" uppercase>
           {unit}
         </Text>
       </View>
@@ -270,8 +270,8 @@ function StepButton({
   const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
   function resolveBackground(): string {
-    if (!primary) return 'rgba(255,255,255,0.06)';
-    if (disabled) return 'rgba(255,255,255,0.08)';
+    if (!primary) return 'rgba(241,233,218,0.06)';
+    if (disabled) return 'rgba(241,233,218,0.08)';
     return colors.primary;
   }
 

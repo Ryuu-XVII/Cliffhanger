@@ -3,12 +3,22 @@ import type { CustomList, LibraryEntry, UserSettings } from './models';
 
 /**
  * The offline source of truth (F-10). Every read the UI performs hits this
- * first; Firestore is a sync target, not a dependency of rendering.
+ * first; Supabase is a sync target, not a dependency of rendering.
  *
- * Data is namespaced per uid so an anonymous library and a signed-in library
- * never bleed into each other - and so the anonymous-to-account upgrade can
- * copy one namespace onto another (§5).
+ * Data is namespaced per uid so a guest library and a signed-in library never
+ * bleed into each other - and so the guest-to-account upgrade can copy one
+ * namespace onto another (§5).
  */
+
+/**
+ * A guest uid is minted on-device and has no account behind it, so nothing
+ * keyed to it can be pushed anywhere. Every layer that decides whether a write
+ * is syncable asks this rather than re-deriving the prefix check, so the queue,
+ * the sync pass and the pending badge can never disagree about it.
+ */
+export function isGuestUid(uid: string | null | undefined): boolean {
+  return !uid || uid.startsWith('local-');
+}
 
 const ENTRIES = (uid: string): string => `lib:${uid}:entries`;
 const LISTS = (uid: string): string => `lib:${uid}:lists`;
@@ -17,8 +27,6 @@ const META = (uid: string): string => `lib:${uid}:meta`;
 
 export interface LocalMeta {
   lastSyncedAt: number | null;
-  /** Cursor for pulling only what changed since the last sync. */
-  lastRemoteUpdatedAt: number | null;
 }
 
 export const localStore = {
@@ -47,7 +55,7 @@ export const localStore = {
   },
 
   readMeta(uid: string): LocalMeta {
-    return readJson<LocalMeta>(META(uid)) ?? { lastSyncedAt: null, lastRemoteUpdatedAt: null };
+    return readJson<LocalMeta>(META(uid)) ?? { lastSyncedAt: null };
   },
 
   writeMeta(uid: string, meta: LocalMeta): void {
@@ -55,9 +63,9 @@ export const localStore = {
   },
 
   /**
-   * Anonymous to named upgrade (§5). Firebase keeps the same uid when an
-   * anonymous account is linked, so this is only needed when the user signs in
-   * to a *different* existing account and chooses to keep local data.
+   * Guest to named upgrade (§5). A guest uid is device-local and is never the
+   * same value as the Supabase account id, so signing in always crosses
+   * namespaces and always needs this copy.
    */
   migrate(fromUid: string, toUid: string, options: { overwrite: boolean }): void {
     const source = localStore.readEntries(fromUid);
@@ -85,3 +93,22 @@ export const localStore = {
     kv().delete(META(uid));
   },
 };
+
+/**
+ * Everything this app stores that is *not* namespaced by uid: search history,
+ * saved searches, the crash queue, the notification bookkeeping, the global
+ * settings copy and the device id.
+ *
+ * `localStore.clear` only removes the `lib:<uid>:*` keys, so "delete my
+ * account" used to leave a signed-out device holding the previous user's search
+ * history and saved searches - which is precisely the data POPIA/GDPR erasure
+ * is meant to cover. Prefix-matched rather than listed so a key added later
+ * cannot quietly escape the wipe.
+ */
+const DEVICE_KEY_PREFIXES = ['search:', 'crash:', 'notify:', 'settings:', 'auth:', 'sync:', 'cache:'];
+
+export function clearDeviceData(): void {
+  for (const key of kv().getAllKeys()) {
+    if (DEVICE_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))) kv().delete(key);
+  }
+}

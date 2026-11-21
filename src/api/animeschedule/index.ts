@@ -26,8 +26,8 @@ export * from './types';
  *
  *   2. **Only public endpoints are used.** `/timetables` returns 401 without an
  *      OAuth token, and a token in the client bundle would violate §3.3. If the
- *      whole-week timetable is ever wanted, it belongs behind a Cloud Function
- *      the way §4.5.1 requires for scheduled work.
+ *      whole-week timetable is ever wanted, it belongs behind a Supabase edge
+ *      function the way §4.5.1 requires for scheduled work.
  *
  * Like Jikan (§4.2), this is strictly supplementary: every failure resolves to
  * null rather than throwing, so a detail screen never breaks because a

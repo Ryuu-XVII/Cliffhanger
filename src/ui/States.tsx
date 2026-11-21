@@ -3,6 +3,7 @@ import React from 'react';
 import { View, type ViewStyle } from 'react-native';
 
 import { describeError } from '@/api/errors';
+import { MotionReveal } from '@/motion/MotionReveal';
 import { spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Button } from './Button';
@@ -45,7 +46,7 @@ export function EmptyState({
   const { colors } = useTheme();
 
   return (
-    <View
+    <MotionReveal
       accessible
       accessibilityLabel={`${title}. ${message}`}
       style={[stateContainer(compact), style ?? {}]}
@@ -57,14 +58,16 @@ export function EmptyState({
           borderRadius: 32,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: 'rgba(255,255,255,0.05)',
+          backgroundColor: colors.surfaceContainerLow,
+          borderWidth: 1,
+          borderColor: colors.surfaceContainerHighest,
           marginBottom: spacing.md,
         }}
       >
         <Ionicons name={icon} size={28} color={colors.primary} />
       </View>
 
-      <Text variant="headlineSm" align="center">
+      <Text variant="headlineMd" align="center">
         {title}
       </Text>
       <Text
@@ -77,9 +80,9 @@ export function EmptyState({
       </Text>
 
       {actionLabel && onAction ? (
-        <Button label={actionLabel} onPress={onAction} style={{ marginTop: spacing.lg }} />
+        <Button label={actionLabel} onPress={onAction} style={{ marginTop: spacing.lg, alignSelf: 'center' }} />
       ) : null}
-    </View>
+    </MotionReveal>
   );
 }
 
@@ -98,7 +101,7 @@ export function ErrorState({
   const { colors } = useTheme();
 
   return (
-    <View
+    <MotionReveal
       accessible
       accessibilityLabel={`${described.title}. ${described.detail}`}
       style={[stateContainer(compact), style ?? {}]}
@@ -121,9 +124,9 @@ export function ErrorState({
           label="Try again"
           variant="secondary"
           onPress={onRetry}
-          style={{ marginTop: spacing.lg }}
+          style={{ marginTop: spacing.lg, alignSelf: 'center' }}
         />
       ) : null}
-    </View>
+    </MotionReveal>
   );
 }

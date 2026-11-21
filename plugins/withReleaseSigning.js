@@ -11,8 +11,16 @@ const path = require('node:path');
  * rejected by the Play Store, so editing the generated file by hand would work
  * exactly until the next prebuild. This plugin reapplies the change every time.
  *
- * The keystore and its passwords live in `credentials/` (gitignored) and are
- * read at build time - nothing secret is written into the repo or the APK.
+ * The keystore and its passwords live in `credentials/` (gitignored). The
+ * generated build.gradle only ever contains a *reference* to that file, never
+ * the passwords themselves: Gradle loads them at build time. An earlier version
+ * interpolated the literal passwords into build.gradle, which put them in
+ * plaintext in the build tree and made the env-var override pointless, since
+ * the literal sat right there as the fallback.
+ *
+ * Resolution order at build time, first hit wins:
+ *   1. CLIFFHANGER_UPLOAD_*_PASSWORD environment variables (use these in CI)
+ *   2. credentials/keystore.properties on this machine
  */
 
 const PROPERTIES_FILE = 'credentials/keystore.properties';
@@ -75,16 +83,21 @@ const withSigningConfig = (config) =>
 
     let contents = modConfig.modResults.contents;
 
+    /*
+     * Gradle reads the properties file itself. Nothing secret is emitted here -
+     * only the path to a gitignored file and the names of the keys inside it -
+     * so the generated build.gradle is safe to read, copy or paste into a bug
+     * report, which is emphatically not true of an inlined password.
+     */
     const releaseSigningBlock = [
       '        release {',
+      '            def chProps = new Properties()',
+      "            def chFile = rootProject.file('../credentials/keystore.properties')",
+      '            if (chFile.exists()) { chFile.withInputStream { chProps.load(it) } }',
       "            storeFile file('" + credentials.CLIFFHANGER_UPLOAD_STORE_FILE + "')",
-      "            storePassword System.getenv('CLIFFHANGER_UPLOAD_STORE_PASSWORD') ?: '" +
-        credentials.CLIFFHANGER_UPLOAD_STORE_PASSWORD +
-        "'",
-      "            keyAlias '" + credentials.CLIFFHANGER_UPLOAD_KEY_ALIAS + "'",
-      "            keyPassword System.getenv('CLIFFHANGER_UPLOAD_KEY_PASSWORD') ?: '" +
-        credentials.CLIFFHANGER_UPLOAD_KEY_PASSWORD +
-        "'",
+      "            storePassword System.getenv('CLIFFHANGER_UPLOAD_STORE_PASSWORD') ?: chProps.getProperty('CLIFFHANGER_UPLOAD_STORE_PASSWORD')",
+      "            keyAlias System.getenv('CLIFFHANGER_UPLOAD_KEY_ALIAS') ?: chProps.getProperty('CLIFFHANGER_UPLOAD_KEY_ALIAS')",
+      "            keyPassword System.getenv('CLIFFHANGER_UPLOAD_KEY_PASSWORD') ?: chProps.getProperty('CLIFFHANGER_UPLOAD_KEY_PASSWORD')",
       '        }',
     ].join('\n');
 

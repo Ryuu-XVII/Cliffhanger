@@ -59,7 +59,7 @@ export function Glass({
   return (
     <View {...rest} style={[shell, style]}>
       <BlurView intensity={intensity} tint="dark" style={StyleSheet.absoluteFill} />
-      <View style={{ backgroundColor: 'rgba(24,24,27,0.35)' }}>{children}</View>
+      <View style={{ backgroundColor: 'rgba(24,22,18,0.35)' }}>{children}</View>
     </View>
   );
 }
@@ -72,8 +72,8 @@ export function Glass({
 export function Scrim({
   height,
   style,
-  from = 'rgba(0,0,0,0)',
-  to = 'rgba(0,0,0,0.92)',
+  from = 'rgba(14,13,11,0)',
+  to = 'rgba(14,13,11,0.95)',
 }: {
   height?: DimensionValue;
   style?: ViewStyle;

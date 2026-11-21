@@ -1,80 +1,123 @@
 import { Platform, type TextStyle } from 'react-native';
 
 /**
- * Syne (display) + Hanken Grotesk (body) per DESIGN.md.
+ * Fraunces (editorial display) + Geist (UI) + Geist Mono (broadcast metadata:
+ * times, countdowns, episode counters), matching the Figma Home redesign.
  * Sizes here are the *base*; `useTypography` scales them with the OS font
  * scale (dynamic type) and clamps the multiplier so layouts never shatter.
  */
 export const fontFamily = {
-  displayBold: 'Syne_800ExtraBold',
-  display: 'Syne_700Bold',
-  displayMedium: 'Syne_600SemiBold',
-  body: 'HankenGrotesk_400Regular',
-  bodyMedium: 'HankenGrotesk_500Medium',
-  bodySemibold: 'HankenGrotesk_600SemiBold',
-  bodyBold: 'HankenGrotesk_700Bold',
+  display: 'Fraunces_400Regular',
+  displayItalic: 'Fraunces_400Regular_Italic',
+  displaySemibold: 'Fraunces_600SemiBold',
+  body: 'Geist_400Regular',
+  bodyMedium: 'Geist_500Medium',
+  bodySemibold: 'Geist_600SemiBold',
+  bodyBold: 'Geist_700Bold',
+  mono: 'GeistMono_500Medium',
+  monoRegular: 'GeistMono_400Regular',
 } as const;
 
 export type TypeToken =
   | 'displayXl'
   | 'displayLg'
   | 'displayLgMobile'
+  | 'displayItalic'
   | 'headlineMd'
   | 'headlineSm'
+  | 'titleMd'
   | 'bodyLg'
   | 'bodyMd'
+  | 'bodySm'
   | 'labelLg'
-  | 'labelSm';
+  | 'labelSm'
+  | 'mono'
+  | 'monoLg';
 
 export const type: Record<TypeToken, TextStyle> = {
+  /** Big editorial moments: stats totals, onboarding. */
   displayXl: {
-    fontFamily: fontFamily.displayBold,
+    fontFamily: fontFamily.display,
     fontSize: 48,
-    lineHeight: 56,
-    letterSpacing: -0.96,
+    lineHeight: 50,
+    letterSpacing: -1.2,
   },
+  /** Screen greeting / title ("Tonight, Adnaan."). */
   displayLg: {
     fontFamily: fontFamily.display,
-    fontSize: 32,
+    fontSize: 38,
     lineHeight: 40,
-    letterSpacing: -0.32,
+    letterSpacing: -0.76,
   },
+  /** Section heads ("Airing tonight"). */
   displayLgMobile: {
     fontFamily: fontFamily.display,
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.28,
+    fontSize: 26,
+    lineHeight: 32,
+    letterSpacing: -0.4,
+  },
+  /** Featured titles set in italic on cover art. */
+  displayItalic: {
+    fontFamily: fontFamily.displayItalic,
+    fontSize: 36,
+    lineHeight: 38,
+    letterSpacing: -0.72,
   },
   headlineMd: {
     fontFamily: fontFamily.display,
     fontSize: 24,
-    lineHeight: 32,
+    lineHeight: 30,
+    letterSpacing: -0.3,
   },
   headlineSm: {
-    fontFamily: fontFamily.displayMedium,
+    fontFamily: fontFamily.display,
     fontSize: 20,
-    lineHeight: 28,
+    lineHeight: 26,
+    letterSpacing: -0.2,
+  },
+  /** List-row titles ("Dandadan"). */
+  titleMd: {
+    fontFamily: fontFamily.bodySemibold,
+    fontSize: 16,
+    lineHeight: 21,
   },
   bodyLg: {
     fontFamily: fontFamily.body,
-    fontSize: 18,
-    lineHeight: 28,
+    fontSize: 17,
+    lineHeight: 26,
   },
   bodyMd: {
     fontFamily: fontFamily.body,
-    fontSize: 16,
-    lineHeight: 24,
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  bodySm: {
+    fontFamily: fontFamily.body,
+    fontSize: 13,
+    lineHeight: 18,
   },
   labelLg: {
     fontFamily: fontFamily.bodySemibold,
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 20,
-    letterSpacing: 0.7,
   },
   labelSm: {
     fontFamily: fontFamily.bodyMedium,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  /** Tracked mono caps: overlines, meta, countdown pills. Pair with `uppercase`. */
+  mono: {
+    fontFamily: fontFamily.mono,
+    fontSize: 11,
+    lineHeight: 14,
+    letterSpacing: 0.88,
+  },
+  /** Airing times in the schedule column. */
+  monoLg: {
+    fontFamily: fontFamily.mono,
+    fontSize: 14,
+    lineHeight: 18,
   },
 };
 
@@ -90,7 +133,8 @@ export function scaleType(style: TextStyle, fontScale: number): TextStyle {
     ...style,
     fontSize: size,
     lineHeight: line,
-    // Android renders Syne slightly tighter; nudge so caps don't clip.
+    // Fraunces carries tall ascenders; drop Android's extra font padding so
+    // tight display leading matches the design instead of drifting.
     ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
   };
 }

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -18,6 +18,7 @@ import { supabase, supabaseConfigured } from '@/data/supabase';
 import { toast } from '@/stores/toastStore';
 import { hairline, radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { Input } from '@/ui/Input';
 import { Button } from '@/ui/Button';
 import { Screen } from '@/ui/Screen';
 import { EmptyState } from '@/ui/States';
@@ -184,11 +185,17 @@ export default function AuthScreen() {
 
             {mode === 'signIn' ? (
               <Pressable
-                onPress={() =>
+                onPress={() => {
+                  // Supabase answers a blank address with a raw validation
+                  // error; asking for the address first is the better prompt.
+                  if (!email.trim()) {
+                    toast.error('Enter your email address first, then tap this.');
+                    return;
+                  }
                   void resetPassword(email.trim())
                     .then(() => toast.success('Reset email sent'))
-                    .catch((error) => toast.error(friendlyAuthError(error)))
-                }
+                    .catch((error) => toast.error(friendlyAuthError(error)));
+                }}
                 hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel="Reset password"
@@ -204,7 +211,7 @@ export default function AuthScreen() {
             <View style={{ marginTop: spacing.xl, gap: spacing.md }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
                 <View style={{ flex: 1, height: 1, backgroundColor: hairline }} />
-                <Text variant="labelSm" colour="onSurfaceVariant" uppercase>
+                <Text variant="mono" colour="onSurfaceVariant" uppercase>
                   or
                 </Text>
                 <View style={{ flex: 1, height: 1, backgroundColor: hairline }} />
@@ -239,7 +246,7 @@ export default function AuthScreen() {
             accessibilityLabel="Continue without an account"
             style={{ marginTop: spacing.xl, alignSelf: 'center' }}
           >
-            <Text variant="labelLg" colour="onSurfaceVariant" uppercase>
+            <Text variant="mono" colour="onSurfaceVariant" uppercase>
               Keep using it as a guest
             </Text>
           </Pressable>
@@ -271,11 +278,11 @@ function Field({
 
   return (
     <View>
-      <Text variant="labelSm" colour="onSurfaceVariant" uppercase style={{ marginBottom: spacing.xs }}>
+      <Text variant="mono" colour="onSurfaceVariant" uppercase style={{ marginBottom: spacing.xs }}>
         {label}
       </Text>
       <View style={{ justifyContent: 'center' }}>
-        <TextInput
+        <Input
           value={value}
           onChangeText={onChange}
           placeholder={placeholder}
@@ -287,16 +294,16 @@ function Field({
           autoCorrect={false}
           accessibilityLabel={label}
           style={{
-            height: 52,
+            // minHeight, not height: at the largest OS font size a line of body
+            // text is taller than this box, and a fixed height clips it.
+            minHeight: 52,
+            paddingVertical: spacing.xs,
             paddingHorizontal: spacing.md,
             paddingRight: secure ? spacing.xl + spacing.md : spacing.md,
             borderRadius: radii.DEFAULT,
             backgroundColor: colors.surfaceContainerLow,
             borderWidth: 1,
             borderColor: hairline,
-            color: colors.onSurface,
-            fontFamily: 'HankenGrotesk_400Regular',
-            fontSize: 16,
           }}
         />
         {secure ? (
@@ -319,26 +326,41 @@ function Field({
   );
 }
 
-/** Auth provider error codes are not user-facing copy. Translate them (§10). */
+/**
+ * Auth provider error codes are not user-facing copy. Translate them (§10).
+ *
+ * These are Supabase's `AuthError.code` values. The list used to be Firebase's
+ * (`auth/invalid-email` and friends), left over from the earlier backend, so
+ * not one case could ever match and every failure fell through to the raw
+ * upstream string - which is exactly what this function exists to prevent.
+ */
 function friendlyAuthError(error: unknown): string {
   const code = (error as { code?: string } | null)?.code ?? '';
   switch (code) {
-    case 'auth/invalid-email':
+    case 'validation_failed':
+    case 'email_address_invalid':
       return 'That email address does not look right.';
-    case 'auth/email-already-in-use':
+    case 'user_already_exists':
+    case 'email_exists':
       return 'That email already has an account. Sign in instead.';
-    case 'auth/weak-password':
-      return 'Use at least 8 characters.';
-    case 'auth/wrong-password':
-    case 'auth/invalid-credential':
+    case 'weak_password':
+      return 'Use a longer password - at least 8 characters.';
+    case 'invalid_credentials':
       return 'Wrong email or password.';
-    case 'auth/user-not-found':
+    case 'email_not_confirmed':
+      return 'Check your inbox and tap the confirmation link first.';
+    case 'user_not_found':
       return 'No account with that email.';
-    case 'auth/too-many-requests':
+    case 'over_request_rate_limit':
+    case 'over_email_send_rate_limit':
       return 'Too many attempts. Wait a minute and try again.';
-    case 'auth/network-request-failed':
-      return 'No connection. Try again when you are online.';
+    case 'same_password':
+      return 'That is already your password. Pick a different one.';
     default:
       return error instanceof Error ? error.message : 'That did not work.';
   }
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

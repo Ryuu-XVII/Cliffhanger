@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import React, { useCallback } from 'react';
+import React, { memo, useCallback } from 'react';
 import { View } from 'react-native';
 
 import type { AniListMediaLite } from '@/api/anilist/types';
@@ -19,7 +19,7 @@ import { Text } from '@/ui/Text';
 /** The banner crop is a wide landscape rather than the 2:3 of a poster. */
 const BANNER_ASPECT = 0.62;
 
-export function SeasonTile({ media, width }: { media: AniListMediaLite; width: number }) {
+export const SeasonTile = memo(function SeasonTile({ media, width }: { media: AniListMediaLite; width: number }) {
   const router = useRouter();
   const { colors } = useTheme();
   const language = useSettingsStore((state) => state.settings.titleLanguage);
@@ -36,7 +36,9 @@ export function SeasonTile({ media, width }: { media: AniListMediaLite; width: n
     <PressableScale
       onPress={open}
       radiusFrom={radii.md}
-      radiusTo={radii.lg}
+      nativeFeedback
+      haptic={false}
+      unstable_pressDelay={55}
       accessibilityLabel={title}
       style={{
         width,
@@ -46,10 +48,11 @@ export function SeasonTile({ media, width }: { media: AniListMediaLite; width: n
     >
       <View>
         <Cover
-          uri={media.bannerImage ?? media.coverImage?.extraLarge ?? media.coverImage?.large ?? null}
+          uri={media.bannerImage ?? media.coverImage?.large ?? media.coverImage?.extraLarge ?? null}
           width={bannerWidth}
           height={bannerWidth * BANNER_ASPECT}
           radius={radii.sm}
+          thumbnail
         />
       </View>
 
@@ -67,4 +70,4 @@ export function SeasonTile({ media, width }: { media: AniListMediaLite; width: n
       </Text>
     </PressableScale>
   );
-}
+});

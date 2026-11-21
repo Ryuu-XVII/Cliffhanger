@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<title>Cliffhanger app icon</title>
+<rect width="256" height="256" fill="#0e0d0b"/>
+<path d="M0 235L239 0H256V10L5 256H0Z" fill="#1c1713"/>
+<path d="M0 218L221 0H224L0 222Z" fill="#291c16"/>
+<path d="M168 256L256 170V173L172 256Z" fill="#36231b"/>
+<g transform="translate(128 128) scale(0.98) translate(-123 -130)">
+<defs><clipPath id="eyelid"><path d="M26 151C60 107 125 81 220 88C200 119 174 151 130 166C94 178 53 172 26 151Z"/></clipPath><clipPath id="iris"><ellipse cx="133" cy="119" rx="35" ry="45" transform="rotate(-15 133 119)"/></clipPath></defs>
+<path d="M26 151C60 107 125 81 220 88C200 119 174 151 130 166C94 178 53 172 26 151Z" fill="#f1e9da"/>
+<g clip-path="url(#eyelid)">
+  <path d="M20 116C78 103 131 100 224 97L230 79H20Z" fill="#cfc0a7"/>
+  <g fill="#ff4a24"><ellipse cx="133" cy="119" rx="35" ry="45" transform="rotate(-15 133 119)"/></g>
+  <g clip-path="url(#iris)"><path d="M86 126C116 148 152 139 179 118V178H86Z" fill="#a82912"/></g>
+  <path d="M138 91L152 118L136 147L123 121Z" fill="#0e0d0b"/>
+  <path d="M117 96L122 106L133 110L122 114L117 126L112 114L102 110L112 106Z" fill="#f1e9da"/>
+</g>
+<path d="M44 107C84 72 153 56 228 65L212 77C146 73 86 85 44 107Z" fill="#ff4a24"/>
+<path d="M35 177L105 183L91 189L27 184Z" fill="#ff4a24"/>
+<path d="M25 192L65 195L53 200L18 198Z" fill="#ff4a24"/>
+</g>
+</svg>

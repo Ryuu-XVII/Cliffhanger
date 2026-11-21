@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { Alert, Pressable, ScrollView, View } from 'react-native';
 
 import { getViewer, setAniListToken } from '@/api/anilist';
 import {
   clearAniListToken,
   deleteAccount,
+  hasStoredAniListToken,
   isAniListConfigured,
   linkAniList,
   signOutUser,
@@ -15,8 +16,7 @@ import {
   updatePassword,
 } from '@/data/auth';
 import { supabaseConfigured } from '@/data/supabase';
-import { deleteAllUserData, remoteAvailable } from '@/data/remote';
-import { localStore } from '@/data/localStore';
+import { clearDeviceData, localStore } from '@/data/localStore';
 import { clearQueue } from '@/data/syncQueue';
 import { useAuthStore } from '@/stores/authStore';
 import { useLibraryStore } from '@/stores/libraryStore';
@@ -24,6 +24,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { toast } from '@/stores/toastStore';
 import { hairline, radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { Input } from '@/ui/Input';
 import { Button } from '@/ui/Button';
 import { ScreenHeader } from '@/ui/Header';
 import { Row } from '@/ui/Row';
@@ -48,8 +49,33 @@ export default function AccountSettingsScreen() {
   const clearSession = useLibraryStore((state) => state.clearSession);
   const resetSettings = useSettingsStore((state) => state.reset);
 
+  const { recover } = useLocalSearchParams<{ recover?: string }>();
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState<'name' | 'password' | 'email' | null>(null);
+
+  /*
+   * Arriving from a password-recovery link (see data/authLinking.ts). The link
+   * signs the user in but the thing they actually came to do is set a new
+   * password, so open that form for them rather than leaving them to find it.
+   */
+  useEffect(() => {
+    if (recover === '1') setExpanded('password');
+  }, [recover]);
+
+  /*
+   * The linked-account state and the stored token can drift apart - a token
+   * rejected by AniList, or a write that failed halfway. When they do, the row
+   * below offered "connect" while a dead token was still on the device, and
+   * there was no way to clear it from inside the app at all. Asking storage
+   * directly means the disconnect is always reachable when there is something
+   * to disconnect.
+   */
+  const [storedToken, setStoredToken] = useState(false);
+  useEffect(() => {
+    void hasStoredAniListToken().then(setStoredToken);
+  }, [linked.anilist]);
+
+  const connected = linked.anilist !== null || storedToken;
 
   const link = async () => {
     if (!isAniListConfigured()) {
@@ -71,10 +97,13 @@ export default function AccountSettingsScreen() {
   };
 
   const unlink = async () => {
+    // clearAniListToken forgets both the stored copy and the one the API client
+    // holds in memory; setAniListToken here is belt and braces.
     await clearAniListToken();
     setAniListToken(null);
     setLinked({ anilist: null });
-    toast.show('AniList unlinked');
+    setStoredToken(false);
+    toast.show('AniList disconnected');
   };
 
   const confirmDelete = () => {
@@ -96,27 +125,38 @@ export default function AccountSettingsScreen() {
     if (!uid) return;
     setBusy(true);
     try {
-      if (remoteAvailable() && !isAnonymous) {
-        await deleteAllUserData();
+      /*
+       * Remote first, then local. `deleteAccount` calls the same
+       * `delete_my_account` RPC that erases the stored rows by cascade and then
+       * signs out, so calling `deleteAllUserData` beforehand only ran the
+       * identical statement twice.
+       *
+       * A guest has no account at all, so the RPC would fail with "not
+       * authenticated" and show a scary "sign in again, then delete" toast to
+       * someone who had in fact just successfully deleted everything they had.
+       */
+      if (supabaseConfigured && !isAnonymous) {
+        await deleteAccount();
       }
+
       localStore.clear(uid);
       clearQueue(uid);
+      // Search history, saved searches and the crash queue are not namespaced
+      // by uid, so erasure has to reach them explicitly.
+      clearDeviceData();
       clearSession();
       resetSettings();
       await clearAniListToken();
       setAniListToken(null);
 
-      if (supabaseConfigured) {
-        await deleteAccount().catch(() => {
-          // Supabase may require a recent session before deleting the account.
-          toast.error('Sign in again, then delete. Your data has already been removed.');
-        });
-      }
-
-      toast.success('Account deleted');
+      toast.success(isAnonymous ? 'Your data has been deleted' : 'Account deleted');
       router.replace('/(tabs)');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Deletion failed');
+      toast.error(
+        error instanceof Error
+          ? `${error.message} Your local data is untouched - try again.`
+          : 'Deletion failed',
+      );
     } finally {
       setBusy(false);
     }
@@ -132,6 +172,9 @@ export default function AccountSettingsScreen() {
     if (linked.anilist) {
       return `Linked as ${linked.anilist.userName}. Your edits sync to AniList automatically.`;
     }
+    if (storedToken) {
+      return 'This device still holds an AniList token. Disconnect to clear it.';
+    }
     if (isAniListConfigured()) return 'Two-way sync with your real AniList list';
     return 'Not configured in this build';
   }
@@ -145,8 +188,10 @@ export default function AccountSettingsScreen() {
           style={{
             marginHorizontal: spacing.gutter,
             padding: spacing.md,
-            borderRadius: radii.md,
+            borderRadius: radii.lg,
             backgroundColor: colors.surfaceContainerLow,
+            borderWidth: 1,
+            borderColor: colors.surfaceContainerHighest,
           }}
         >
           <Text variant="bodyMd">
@@ -255,7 +300,7 @@ export default function AccountSettingsScreen() {
             icon="link-outline"
             label="AniList"
             hint={anilistHint()}
-            onPress={linked.anilist ? () => void unlink() : () => void link()}
+            onPress={connected ? () => void unlink() : () => void link()}
           />
           <Row
             icon="server-outline"
@@ -346,11 +391,11 @@ function CredentialForm({
         gap: spacing.sm,
       }}
     >
-      <Text variant="labelSm" colour="onSurfaceVariant" uppercase>
+      <Text variant="mono" colour="onSurfaceVariant" uppercase>
         {fieldLabel}
       </Text>
       <View style={{ justifyContent: 'center' }}>
-        <TextInput
+        <Input
           value={value}
           onChangeText={setValue}
           placeholder={placeholder}
@@ -361,16 +406,16 @@ function CredentialForm({
           autoCorrect={false}
           accessibilityLabel={fieldLabel}
           style={{
-            height: 52,
+            // minHeight, not height: at the largest OS font size a line of body
+            // text is taller than this box, and a fixed height clips it.
+            minHeight: 52,
+            paddingVertical: spacing.xs,
             paddingHorizontal: spacing.md,
             paddingRight: secure ? spacing.xl + spacing.md : spacing.md,
             borderRadius: radii.DEFAULT,
             backgroundColor: colors.surfaceContainerHigh,
             borderWidth: 1,
             borderColor: hairline,
-            color: colors.onSurface,
-            fontFamily: 'HankenGrotesk_400Regular',
-            fontSize: 16,
           }}
         />
         {secure ? (
@@ -398,7 +443,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   return (
     <View style={{ marginTop: spacing.xl }}>
       <Text
-        variant="labelLg"
+        variant="mono"
         colour="onSurfaceVariant"
         uppercase
         style={{ paddingHorizontal: spacing.gutter, marginBottom: spacing.sm }}
@@ -411,3 +456,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
     </View>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

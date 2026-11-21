@@ -8,7 +8,7 @@ import {
   hasAniListToken,
   saveMediaListEntry,
 } from '@/api/anilist';
-import type { LibraryEntry, ListStatus } from '@/data/models';
+import { LIST_STATUSES, type LibraryEntry, type ListStatus } from '@/data/models';
 import { fromAniListStatus, toAniListStatus, toSnapshot } from '@/data/transforms';
 import { fuzzyDateToTimestamp, timestampToFuzzyDate } from '@/utils/time';
 import { useLibraryStore } from '@/stores/libraryStore';
@@ -17,9 +17,9 @@ import { useLibraryStore } from '@/stores/libraryStore';
  * F-20 import and F-21 export.
  *
  * Export is explicitly non-negotiable: a user must be able to leave with their
- * data. Both formats round-trip - the JSON carries everything, and the XML is
- * MAL-compatible so it imports into MyAnimeList and anything that reads its
- * format.
+ * data - and to come back with it. The JSON carries everything and is readable
+ * again by `importFromJson`; the XML is MAL-compatible so it imports into
+ * MyAnimeList and anything else that reads that format.
  *
  * Import is idempotent by construction: entries are keyed by anilistId (§8), so
  * re-importing the same list updates in place instead of duplicating.
@@ -126,10 +126,20 @@ export interface AniListSyncResult {
   failed: number;
 }
 
-/** Pushes local progress, scores and notes to AniList after an explicit action. */
-export async function syncToAniList(entries: LibraryEntry[]): Promise<AniListSyncResult> {
+/**
+ * Pushes local progress, scores and notes to AniList after an explicit action.
+ *
+ * AniList is rate limited to 30 writes a minute, so a large library takes real
+ * minutes to push. `onProgress` exists so the caller can say how far along it
+ * is rather than showing an unmoving spinner for a quarter of an hour.
+ */
+export async function syncToAniList(
+  entries: LibraryEntry[],
+  onProgress?: (done: number, total: number) => void,
+): Promise<AniListSyncResult> {
   if (!hasAniListToken()) throw new Error('Link your AniList account first');
   const result: AniListSyncResult = { pushed: 0, failed: 0 };
+  let done = 0;
   for (const entry of entries) {
     try {
       await saveMediaListEntry({
@@ -148,6 +158,8 @@ export async function syncToAniList(entries: LibraryEntry[]): Promise<AniListSyn
     } catch {
       result.failed += 1;
     }
+    done += 1;
+    onProgress?.(done, entries.length);
   }
   return result;
 }
@@ -167,6 +179,7 @@ export async function importFromAniList(): Promise<ImportResult> {
 
   const store = useLibraryStore.getState();
   const result: ImportResult = { added: 0, updated: 0, skipped: 0 };
+  const incoming: LibraryEntry[] = [];
 
   for (const list of lists) {
     if (list.isCustomList) continue;
@@ -205,14 +218,128 @@ export async function importFromAniList(): Promise<ImportResult> {
         snapshot: toSnapshot(media),
       };
 
-      // Came from AniList, so it must not be mirrored straight back (F-23).
-      store.restore(entry, 'anilist');
+      incoming.push(entry);
       if (existing) result.updated += 1;
       else result.added += 1;
     }
   }
 
+  /*
+   * One store write for the whole import rather than one per row - restoring
+   * individually re-serialised the entire library and the entire sync queue
+   * each time, which made a few thousand entries quadratic.
+   *
+   * `origin: 'anilist'` stops F-23 mirroring these straight back out again.
+   * `preserveUpdatedAt` keeps AniList's own edit time on each row: stamping
+   * them with the import time instead made every entry look locally newer than
+   * its remote counterpart, so the *next* import skipped all of them.
+   */
+  store.restoreMany(incoming, { origin: 'anilist', preserveUpdatedAt: true });
+
   return result;
+}
+
+/**
+ * F-20/F-21 round trip. The JSON export is the app's own backup format and was
+ * previously write-only: it could be produced and shared but nothing could read
+ * it back, so a user restoring from their own backup had no path in.
+ *
+ * Entries are keyed by anilistId (§8), so this is idempotent like every other
+ * import, and it keeps whichever copy of a title was edited most recently.
+ */
+export function importFromJson(raw: string): ImportResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('That file is not valid JSON');
+  }
+
+  const payload = parsed as Partial<ExportPayload> | null;
+  if (!payload || payload.format !== 'cliffhanger-library' || !Array.isArray(payload.entries)) {
+    throw new Error('That is not a Cliffhanger export');
+  }
+
+  const store = useLibraryStore.getState();
+  const result: ImportResult = { added: 0, updated: 0, skipped: 0 };
+  const incoming: LibraryEntry[] = [];
+
+  for (const candidate of payload.entries) {
+    const entry = sanitiseImportedEntry(candidate);
+    if (!entry) {
+      result.skipped += 1;
+      continue;
+    }
+
+    const existing = store.entries[String(entry.anilistId)];
+    // Same last-write-wins rule as sync: a newer local edit is not clobbered.
+    if (existing && existing.updatedAt > entry.updatedAt) {
+      result.skipped += 1;
+      continue;
+    }
+
+    incoming.push(entry);
+    if (existing) result.updated += 1;
+    else result.added += 1;
+  }
+
+  store.restoreMany(incoming, { preserveUpdatedAt: true });
+  return result;
+}
+
+/**
+ * An export can be hand-edited or come from an older build, so nothing in it is
+ * trusted. Anything without a usable AniList id is reported as skipped rather
+ * than written as a half-formed entry.
+ */
+function sanitiseImportedEntry(value: unknown): LibraryEntry | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Partial<LibraryEntry>;
+
+  const anilistId = Number(raw.anilistId);
+  if (!Number.isInteger(anilistId) || anilistId <= 0) return null;
+
+  const status: ListStatus =
+    raw.status && LIST_STATUSES.includes(raw.status) ? raw.status : 'PLANNING';
+  const snapshot = raw.snapshot;
+
+  return {
+    anilistId,
+    malId: typeof raw.malId === 'number' ? raw.malId : null,
+    mediaType: raw.mediaType === 'MANGA' ? 'MANGA' : 'ANIME',
+    status,
+    progress: Math.max(0, Number(raw.progress) || 0),
+    progressVolumes:
+      typeof raw.progressVolumes === 'number' ? Math.max(0, raw.progressVolumes) : undefined,
+    score: typeof raw.score === 'number' ? raw.score : null,
+    rewatches: Math.max(0, Number(raw.rewatches) || 0),
+    notes: typeof raw.notes === 'string' ? raw.notes : '',
+    startedAt: typeof raw.startedAt === 'number' ? raw.startedAt : null,
+    completedAt: typeof raw.completedAt === 'number' ? raw.completedAt : null,
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
+    customListIds: Array.isArray(raw.customListIds)
+      ? raw.customListIds.filter((id): id is string => typeof id === 'string')
+      : [],
+    notify: typeof raw.notify === 'boolean' ? raw.notify : null,
+    private: raw.private === true,
+    snapshot: {
+      title: {
+        romaji: snapshot?.title?.romaji ?? null,
+        english: snapshot?.title?.english ?? null,
+        native: snapshot?.title?.native ?? null,
+      },
+      coverImage: snapshot?.coverImage ?? null,
+      bannerImage: snapshot?.bannerImage ?? null,
+      totalEpisodes: snapshot?.totalEpisodes ?? null,
+      format: snapshot?.format ?? null,
+      airingStatus: snapshot?.airingStatus ?? null,
+      nextAiringAt: snapshot?.nextAiringAt ?? null,
+      genres: Array.isArray(snapshot?.genres) ? snapshot.genres : [],
+      averageScore: snapshot?.averageScore ?? null,
+      totalChapters: snapshot?.totalChapters ?? null,
+      totalVolumes: snapshot?.totalVolumes ?? null,
+    },
+  };
 }
 
 interface ParsedMalEntry {
@@ -290,6 +417,7 @@ export async function importFromMalXml(xml: string): Promise<ImportResult & { un
   if (parsed.length === 0) return result;
 
   const store = useLibraryStore.getState();
+  const incoming: LibraryEntry[] = [];
 
   // AniList can return media by MAL id in bulk, which keeps this to a handful
   // of requests rather than one per row (§4.5).
@@ -326,11 +454,12 @@ export async function importFromMalXml(xml: string): Promise<ImportResult & { un
       snapshot: toSnapshot(match),
     };
 
-    store.restore(entry);
+    incoming.push(entry);
     if (existing) result.updated += 1;
     else result.added += 1;
   }
 
+  store.restoreMany(incoming);
   return result;
 }
 

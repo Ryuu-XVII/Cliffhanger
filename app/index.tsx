@@ -15,8 +15,12 @@ export default function Index() {
 
   if (!ready) {
     // Sub-second in practice; the splash is still up behind this.
-    return <View style={{ flex: 1, backgroundColor: palette.oledBlack }} />;
+    return <View style={{ flex: 1, backgroundColor: palette.background }} />;
   }
 
   return <Redirect href={hasOnboarded() ? '/(tabs)' : '/onboarding'} />;
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

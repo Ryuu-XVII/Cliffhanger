@@ -1,62 +1,65 @@
 /**
- * Obsidian Kinetic — design tokens.
- * Mirrors UI EXAMPLES/DESIGN.md verbatim. Nothing in the app hardcodes a colour;
- * every surface reads from here so themes (F-28) can swap the palette wholesale.
+ * Late-night broadcast — design tokens.
+ * Mirrors the Figma "Cliffhanger – Home redesign" file: warm ink surfaces, cream
+ * type, one vermilion signal colour and an amber for broadcast metadata.
+ * Nothing in the app hardcodes a colour; every surface reads from here so
+ * themes (F-28) can swap the palette wholesale.
  */
 
 export const palette = {
-  surface: '#131314',
-  surfaceDim: '#131314',
-  surfaceBright: '#3a393a',
-  surfaceContainerLowest: '#0e0e0f',
-  surfaceContainerLow: '#1c1b1c',
-  surfaceContainer: '#201f20',
-  surfaceContainerHigh: '#2a2a2b',
-  surfaceContainerHighest: '#353436',
-  onSurface: '#e5e2e3',
-  onSurfaceVariant: '#cfc2d6',
-  inverseSurface: '#e5e2e3',
-  inverseOnSurface: '#313031',
-  outline: '#988d9f',
-  outlineVariant: '#4d4354',
-  surfaceTint: '#ddb7ff',
-  primary: '#ddb7ff',
-  onPrimary: '#490080',
-  primaryContainer: '#b76dff',
-  onPrimaryContainer: '#400071',
-  inversePrimary: '#842bd2',
-  secondary: '#ffb690',
-  onSecondary: '#552100',
-  secondaryContainer: '#ec6a06',
-  onSecondaryContainer: '#4a1c00',
-  tertiary: '#4cd7f6',
-  onTertiary: '#003640',
-  tertiaryContainer: '#009eb9',
-  onTertiaryContainer: '#002f38',
-  error: '#ffb4ab',
-  onError: '#690005',
-  errorContainer: '#93000a',
-  onErrorContainer: '#ffdad6',
-  primaryFixed: '#f0dbff',
-  primaryFixedDim: '#ddb7ff',
-  onPrimaryFixed: '#2c0051',
-  onPrimaryFixedVariant: '#6900b3',
-  secondaryFixed: '#ffdbca',
-  secondaryFixedDim: '#ffb690',
-  onSecondaryFixed: '#341100',
-  onSecondaryFixedVariant: '#783200',
-  tertiaryFixed: '#acedff',
-  tertiaryFixedDim: '#4cd7f6',
-  onTertiaryFixed: '#001f26',
-  onTertiaryFixedVariant: '#004e5c',
-  background: '#131314',
-  onBackground: '#e5e2e3',
-  surfaceVariant: '#353436',
-  surfaceCharcoal: '#121214',
-  surfaceGlass: 'rgba(24, 24, 27, 0.7)',
+  surface: '#0e0d0b',
+  surfaceDim: '#0e0d0b',
+  surfaceBright: '#3a352d',
+  surfaceContainerLowest: '#0a0908',
+  surfaceContainerLow: '#181612',
+  surfaceContainer: '#1c1a16',
+  surfaceContainerHigh: '#221f1a',
+  surfaceContainerHighest: '#2e2a23',
+  onSurface: '#f1e9da',
+  onSurfaceVariant: '#968d7c',
+  /** Cream - the filled "do it" surface (primary buttons, active tab, selected chip). */
+  inverseSurface: '#f1e9da',
+  inverseOnSurface: '#0e0d0b',
+  outline: '#968d7c',
+  outlineVariant: '#2e2a23',
+  surfaceTint: '#ff4a24',
+  primary: '#ff4a24',
+  onPrimary: '#0e0d0b',
+  primaryContainer: '#f1e9da',
+  onPrimaryContainer: '#0e0d0b',
+  inversePrimary: '#c2330f',
+  secondary: '#f5b94a',
+  onSecondary: '#0e0d0b',
+  secondaryContainer: '#3a2c12',
+  onSecondaryContainer: '#f5b94a',
+  tertiary: '#7fd4c1',
+  onTertiary: '#0e0d0b',
+  tertiaryContainer: '#ff4a24',
+  onTertiaryContainer: '#0e0d0b',
+  error: '#ff8a7a',
+  onError: '#0e0d0b',
+  errorContainer: '#5c1a12',
+  onErrorContainer: '#ffdad3',
+  primaryFixed: '#ffd9cf',
+  primaryFixedDim: '#ff4a24',
+  onPrimaryFixed: '#0e0d0b',
+  onPrimaryFixedVariant: '#7a1a05',
+  secondaryFixed: '#ffe4b0',
+  secondaryFixedDim: '#f5b94a',
+  onSecondaryFixed: '#0e0d0b',
+  onSecondaryFixedVariant: '#6b4a0c',
+  tertiaryFixed: '#c8f1e7',
+  tertiaryFixedDim: '#7fd4c1',
+  onTertiaryFixed: '#0e0d0b',
+  onTertiaryFixedVariant: '#1e5c4f',
+  background: '#0e0d0b',
+  onBackground: '#f1e9da',
+  surfaceVariant: '#2e2a23',
+  surfaceCharcoal: '#0e0d0b',
+  surfaceGlass: 'rgba(24, 22, 18, 0.94)',
   oledBlack: '#000000',
   watchingGreen: '#22C55E',
-  planningBlue: '#3B82F6',
+  planningBlue: '#5B8DEF',
   onHoldYellow: '#EAB308',
   droppedRed: '#EF4444',
 } as const;
@@ -71,19 +74,48 @@ export const oledPalette: Palette = {
   background: '#000000',
   surfaceCharcoal: '#000000',
   surfaceContainerLowest: '#000000',
-  surfaceContainerLow: '#0a0a0b',
-  surfaceContainer: '#0e0e0f',
-  surfaceContainerHigh: '#151516',
-  surfaceContainerHighest: '#1c1b1c',
-  surfaceGlass: 'rgba(0, 0, 0, 0.72)',
+  surfaceContainerLow: '#0c0b09',
+  surfaceContainer: '#11100d',
+  surfaceContainerHigh: '#181612',
+  surfaceContainerHighest: '#221f1a',
+  surfaceGlass: 'rgba(12, 11, 9, 0.94)',
 };
 
 /** Accent overrides (F-28). Keys are stable ids persisted in user settings. */
+/**
+ * Each accent has to carry `onPrimaryContainer` as well as `onPrimary`.
+ *
+ * It was previously left to the base palette, which is the amethyst tone - so
+ * choosing Sunset or Matcha painted the chip orange or green and then wrote the
+ * label on it in dark purple. Contrast happened to survive, but the colour was
+ * simply from the wrong theme. Every value here clears AA against the container
+ * it sits on (4.5:1 or better).
+ */
 export const accents = {
-  amethyst: { primary: '#ddb7ff', primaryContainer: '#b76dff', onPrimary: '#490080' },
-  sunset: { primary: '#ffb690', primaryContainer: '#ec6a06', onPrimary: '#552100' },
-  cyan: { primary: '#4cd7f6', primaryContainer: '#009eb9', onPrimary: '#003640' },
-  matcha: { primary: '#a8e6a1', primaryContainer: '#3fa93a', onPrimary: '#0b3b09' },
+  signal: {
+    primary: '#ff4a24',
+    primaryContainer: '#f1e9da',
+    onPrimary: '#0e0d0b',
+    onPrimaryContainer: '#0e0d0b',
+  },
+  amber: {
+    primary: '#f5b94a',
+    primaryContainer: '#f1e9da',
+    onPrimary: '#0e0d0b',
+    onPrimaryContainer: '#0e0d0b',
+  },
+  cyan: {
+    primary: '#4cd7f6',
+    primaryContainer: '#f1e9da',
+    onPrimary: '#0e0d0b',
+    onPrimaryContainer: '#0e0d0b',
+  },
+  matcha: {
+    primary: '#a8e6a1',
+    primaryContainer: '#f1e9da',
+    onPrimary: '#0e0d0b',
+    onPrimaryContainer: '#0e0d0b',
+  },
 } as const;
 
 export type AccentId = keyof typeof accents;
@@ -95,7 +127,7 @@ export const spacing = {
   md: 16,
   lg: 24,
   xl: 40,
-  gutter: 16,
+  gutter: 20,
   safeMargin: 20,
 } as const;
 
@@ -103,8 +135,9 @@ export const radii = {
   sm: 4,
   DEFAULT: 8,
   md: 12,
-  lg: 16,
-  xl: 24,
+  lg: 20,
+  xl: 30,
+  pill: 28,
   full: 9999,
 } as const;
 
@@ -118,8 +151,8 @@ export const elevation = {
   glass: palette.surfaceGlass,
 } as const;
 
-export const hairline = 'rgba(255, 255, 255, 0.10)';
-export const hairlineStrong = 'rgba(255, 255, 255, 0.16)';
+export const hairline = 'rgba(241, 233, 218, 0.10)';
+export const hairlineStrong = 'rgba(241, 233, 218, 0.18)';
 
 export const blurIntensity = {
   glass: 20,
@@ -131,3 +164,22 @@ export const aspect = {
   cover: 2 / 3,
   banner: 16 / 9,
 } as const;
+
+/**
+ * A palette colour at a given alpha, for gradients that have to start or end on
+ * a real surface.
+ *
+ * A scrim written as a literal `rgba(19,19,20,1)` is the Obsidian background
+ * hardcoded: under the OLED theme the page behind it is pure black, so the
+ * gradient lands on #131314 and leaves a visible seam across the screen. Any
+ * fade that meets a themed surface has to be derived from that surface.
+ */
+export function withAlpha(colour: string, alpha: number): string {
+  const hex = colour.trim().replace('#', '');
+  if (!/^[0-9a-fA-F]{6}$/.test(hex)) return colour;
+  const value = parseInt(hex, 16);
+  const red = (value >> 16) & 255;
+  const green = (value >> 8) & 255;
+  const blue = value & 255;
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}

@@ -110,3 +110,146 @@ describe('backoff', () => {
     expect(later).toBeLessThanOrEqual(8000);
   });
 });
+
+/**
+ * Search-as-you-type fires a request per keystroke. TanStack Query aborts the
+ * superseded ones, but only if the signal is actually consumed - it was not, so
+ * every intermediate spelling completed a full round trip against a 30/min
+ * budget, and the resulting 429 took the whole app's AniList access with it.
+ */
+describe('cancellation', () => {
+  beforeEach(() => {
+    setOnline(true);
+    jest.restoreAllMocks();
+  });
+
+  it('reports a cancelled request rather than retrying it', async () => {
+    const controller = new AbortController();
+    const fetchMock = jest.fn(async () => {
+      controller.abort();
+      const error = new Error('aborted');
+      error.name = 'AbortError';
+      throw error;
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(
+      request('https://example.test/x', { signal: controller.signal, retries: 2 }),
+    ).rejects.toMatchObject({ kind: 'cancelled' });
+
+    // The retry budget must not be spent on work nobody is waiting for.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('never opens a socket when the signal is already aborted', async () => {
+    const fetchMock = jest.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(
+      request('https://example.test/x', { signal: AbortSignal.abort() }),
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves the rate limiter queue instead of waiting its turn', async () => {
+    const limiter = new RateLimiter(1, 1 / 1000);
+    await limiter.acquire(); // empty the bucket so the request below has to queue
+
+    const fetchMock = jest.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const controller = new AbortController();
+    const pending = request('https://example.test/x', { signal: controller.signal, limiter });
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ kind: 'cancelled' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('gives up on a long 429 instead of sleeping on it', async () => {
+    const limiter = new RateLimiter(5, 5 / 1000);
+    global.fetch = jest.fn(async () =>
+      response(429, {}, { 'Retry-After': '60' }),
+    ) as unknown as typeof fetch;
+
+    const started = Date.now();
+    await expect(
+      request('https://example.test/x', { limiter, retries: 2 }),
+    ).rejects.toMatchObject({ kind: 'rate-limited', retryAfter: 60 });
+
+    // It reports back at once; the limiter penalty is what paces the recovery.
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+});
+
+/**
+ * End-to-end confirmation of the search-as-you-type fix.
+ *
+ * Reproduces what the screen actually does: a request per keystroke, with the
+ * previous one aborted as soon as the next arrives - which is exactly how
+ * TanStack Query behaves once the query function consumes its signal. The
+ * bucket is emptied first so every request has to queue, which is the state a
+ * real 30/min budget is in after a few letters.
+ */
+describe('typing a title end to end', () => {
+  beforeEach(() => {
+    setOnline(true);
+    jest.restoreAllMocks();
+  });
+
+  async function type(term: string, limiter: RateLimiter): Promise<void> {
+    let previous: AbortController | null = null;
+    const started: Promise<unknown>[] = [];
+
+    for (let length = 2; length <= term.length; length += 1) {
+      // The next keystroke supersedes whatever was still queued.
+      previous?.abort();
+      const controller = new AbortController();
+      previous = controller;
+      started.push(
+        request('https://example.test/search', {
+          limiter,
+          signal: controller.signal,
+        }).catch(() => undefined),
+      );
+      // Let the request reach the limiter before the next letter lands.
+      await Promise.resolve();
+    }
+
+    await Promise.all(started);
+  }
+
+  it('sends one request for a whole title instead of one per letter', async () => {
+    const fetchMock = jest.fn(async () => response(200, { data: {} }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const limiter = new RateLimiter(1, 1 / 20);
+    await limiter.acquire(); // empty the bucket, as a burst of typing would
+
+    await type('jujutsu kaisen', limiter);
+
+    // Thirteen keystrokes reached the limiter; only the last one was still
+    // wanted by the time a token came free.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('never sends more than the bucket allows, however long the title', async () => {
+    const fetchMock = jest.fn(async () => response(200, { data: {} }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    // Two tokens in hand, then one every 50ms.
+    const limiter = new RateLimiter(2, 1 / 50);
+    await type('tengen toppa gurren lagann', limiter);
+
+    /*
+     * Twenty-five keystrokes. The two that found a token in the bucket went out
+     * immediately - a token already spent cannot be un-spent - and the last one
+     * waited for a refill. Every keystroke in between cost nothing at all.
+     *
+     * Before the fix all twenty-five completed a full round trip, which is what
+     * exhausted the real 30/min budget inside a single search and left AniList
+     * refusing everything the app asked for afterwards.
+     */
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(3);
+  });
+});

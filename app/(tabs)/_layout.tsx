@@ -1,42 +1,43 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useDerivedValue,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
+import { useEffect } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { haptics, spring, timing, useReducedMotion } from '@/motion';
-import { hairline, radii, spacing } from '@/theme/tokens';
+import { markNavigationReady } from '@/features/notifications/notifications';
+import { haptics, MotionReveal } from '@/motion';
 import { useTheme } from '@/theme/ThemeProvider';
-import { Glass } from '@/ui/Surfaces';
+import { Glyph, type GlyphName } from '@/ui/Icon';
+import { PressableScale } from '@/ui/PressableScale';
 import { Text } from '@/ui/Text';
 
 /**
- * The floating glass dock from DESIGN.md. Icons swap to their filled variant
- * with a spring, and an accent dot marks the active view. Tab switching keeps
- * its own momentum - there is never a full-screen flash (§9).
+ * The floating pill dock from the Figma redesign. The active tab becomes a
+ * cream capsule carrying its label; the rest are quiet icons. Tab switching
+ * keeps its own momentum - there is never a full-screen flash (§9).
  */
 
-const TABS = [
-  { name: 'index', label: 'Home', icon: 'home-outline', active: 'home' },
-  { name: 'library', label: 'Library', icon: 'library-outline', active: 'library' },
-  { name: 'discover', label: 'Discover', icon: 'compass-outline', active: 'compass' },
-  { name: 'profile', label: 'Profile', icon: 'person-outline', active: 'person' },
-] as const;
+const TABS: ReadonlyArray<{ name: string; label: string; icon: GlyphName }> = [
+  { name: 'index', label: 'Home', icon: 'home' },
+  { name: 'discover', label: 'Discover', icon: 'compass' },
+  { name: 'library', label: 'Library', icon: 'bookmark' },
+  { name: 'profile', label: 'You', icon: 'user' },
+];
 
 export default function TabsLayout() {
+  /*
+   * Reaching this layout is the app's own proof that a navigator is mounted and
+   * that the entry redirect in app/index.tsx has already run. A notification
+   * tapped from a cold start is opened here rather than during startup, where
+   * the push had nothing to push onto - see markNavigationReady.
+   */
+  useEffect(() => {
+    markNavigationReady();
+  }, []);
+
   return (
     <Tabs
       tabBar={(props) => <FloatingDock {...props} />}
-      // 'shift' physically slides the outgoing/incoming native Screens past
-      // each other, same failure mode as the Stack's slide animations fixed
-      // above: a not-yet-painted Screen can expose its window background as
-      // a strobe mid-transition. The custom FloatingDock already animates
-      // the active icon/dot, so the tab content itself needs no transition.
+      // Keep the native screen stationary. The shared Screen animates its content.
       screenOptions={{ headerShown: false, animation: 'none' }}
     >
       {TABS.map((tab) => (
@@ -58,24 +59,34 @@ type DockProps = {
 
 function FloatingDock({ state, navigation }: DockProps) {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+
+  // Routes render in the Figma order regardless of file-system order.
+  const ordered = TABS.map((tab) => {
+    const index = state.routes.findIndex((route) => route.name === tab.name);
+    return { tab, index, route: state.routes[index] };
+  }).filter((item) => item.route !== undefined);
 
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.wrapper, { bottom: insets.bottom + spacing.sm }]}
+      style={[styles.wrapper, { bottom: insets.bottom + 12 }]}
     >
-      <Glass radius={radii.xl} style={styles.dock}>
-        <View style={styles.row}>
-          {state.routes.map((route, index) => {
-            const config = TABS.find((tab) => tab.name === route.name);
-            if (!config) return null;
-
+      <View
+        style={[
+          styles.dock,
+          // Opaque panel: Android elevation draws a grey halo through a
+          // translucent fill, and at 94% the difference is invisible anyway.
+          { backgroundColor: colors.surfaceContainerLow, borderColor: 'rgba(241,233,218,0.12)' },
+        ]}
+      >
+          {ordered.map(({ tab: config, index, route }) => {
+            if (!route) return null;
             return (
               <DockItem
                 key={route.key}
                 label={config.label}
                 icon={config.icon}
-                activeIcon={config.active}
                 focused={state.index === index}
                 onPress={() => {
                   const event = navigation.emit({
@@ -90,8 +101,7 @@ function FloatingDock({ state, navigation }: DockProps) {
               />
             );
           })}
-        </View>
-      </Glass>
+      </View>
     </View>
   );
 }
@@ -99,96 +109,76 @@ function FloatingDock({ state, navigation }: DockProps) {
 function DockItem({
   label,
   icon,
-  activeIcon,
   focused,
   onPress,
 }: {
   label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  activeIcon: keyof typeof Ionicons.glyphMap;
+  icon: GlyphName;
   focused: boolean;
   onPress: () => void;
 }) {
   const { colors } = useTheme();
-  const reduced = useReducedMotion();
-
-  const progress = useDerivedValue(
-    () =>
-      reduced
-        ? withTiming(focused ? 1 : 0, timing.reduced)
-        : withSpring(focused ? 1 : 0, spring.snappy),
-    [focused, reduced],
-  );
-
-  const iconStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -progress.value * 2 }, { scale: 1 + progress.value * 0.08 }],
-  }));
-
-  const dotStyle = useAnimatedStyle(() => ({
-    opacity: progress.value,
-    transform: [{ scale: 0.4 + progress.value * 0.6 }],
-  }));
 
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
+      haptic={false}
+      scaleTo={0.94}
+      rotateTo={0}
       accessibilityRole="tab"
       accessibilityLabel={label}
       accessibilityState={{ selected: focused }}
-      style={styles.item}
-      hitSlop={6}
+      style={[
+        styles.item,
+        focused
+          ? { backgroundColor: colors.inverseSurface, paddingLeft: 18, paddingRight: 20 }
+          : null,
+      ]}
+      hitSlop={4}
     >
-      <Animated.View style={iconStyle}>
-        <Ionicons
-          name={focused ? activeIcon : icon}
-          size={22}
-          color={focused ? colors.primary : colors.onSurfaceVariant}
-        />
-      </Animated.View>
-
-      <Text
-        variant="labelSm"
-        colour={focused ? colors.primary : colors.onSurfaceVariant}
-        style={{ marginTop: 3 }}
-      >
-        {label}
-      </Text>
-
-      <Animated.View
-        style={[
-          { width: 4, height: 4, borderRadius: 2, backgroundColor: colors.primary, marginTop: 3 },
-          dotStyle,
-        ]}
+      <Glyph
+        name={icon}
+        size={22}
+        color={focused ? colors.inverseOnSurface : colors.onSurfaceVariant}
       />
-    </Pressable>
+      {focused ? (
+        <MotionReveal distance={3} initialOpacity={0.72}>
+          <Text variant="labelLg" colour={colors.inverseOnSurface} style={styles.label}>
+            {label}
+          </Text>
+        </MotionReveal>
+      ) : null}
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
   wrapper: {
     position: 'absolute',
-    left: spacing.gutter,
-    right: spacing.gutter,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
   },
   dock: {
-    borderColor: hairline,
-    ...Platform.select({
-      android: { elevation: 0 },
-      default: {},
-    }),
-  },
-  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingVertical: spacing.sm + 2,
-    paddingHorizontal: spacing.sm,
+    gap: 4,
+    padding: 8,
+    borderRadius: 34,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOpacity: 0.5,
+    shadowRadius: 30,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 16,
   },
   item: {
-    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 4,
-    minHeight: 48,
+    height: 52,
+    borderRadius: 26,
+    paddingHorizontal: 16,
   },
+  label: { marginLeft: 8, fontSize: 14 },
 });

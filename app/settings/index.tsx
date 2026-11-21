@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { ScrollView, Switch, TextInput, View } from 'react-native';
+import { ScrollView, Switch, View } from 'react-native';
 
 import { cacheClear } from '@/api/cache';
 import type { ScoreFormat, TitleLanguage } from '@/data/models';
@@ -9,6 +9,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { toast } from '@/stores/toastStore';
 import { accents, hairline, radii, spacing, type AccentId } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { Input } from '@/ui/Input';
 import { Chip } from '@/ui/Chip';
 import { ScreenHeader } from '@/ui/Header';
 import { Screen } from '@/ui/Screen';
@@ -96,7 +97,7 @@ export default function SettingsScreen() {
             />
           </View>
 
-          <Text variant="labelSm" colour="onSurfaceVariant" uppercase style={{ marginBottom: spacing.sm }}>
+          <Text variant="mono" colour="onSurfaceVariant" uppercase style={{ marginBottom: spacing.sm }}>
             Accent
           </Text>
           <View style={{ flexDirection: 'row', gap: spacing.sm }}>
@@ -111,7 +112,10 @@ export default function SettingsScreen() {
                 accessibilityState={{ selected: settings.accent === id }}
                 style={{
                   width: 44,
-                  height: 44,
+                  // minHeight, not height: at the largest OS font size a line of body
+                // text is taller than this box, and a fixed height clips it.
+                minHeight: 44,
+                paddingVertical: spacing.xs,
                   borderRadius: radii.full,
                   backgroundColor: accents[id].primary,
                   borderWidth: settings.accent === id ? 3 : 0,
@@ -160,7 +164,7 @@ export default function SettingsScreen() {
             ))}
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-            <TextInput
+            <Input
               value={customRegion}
               onChangeText={(value) => setCustomRegion(value.toUpperCase())}
               placeholder="Other ISO code, e.g. DE"
@@ -177,9 +181,6 @@ export default function SettingsScreen() {
                 backgroundColor: colors.surfaceContainerHigh,
                 borderWidth: 1,
                 borderColor: hairline,
-                color: colors.onSurface,
-                fontFamily: 'HankenGrotesk_400Regular',
-                fontSize: 16,
               }}
             />
             <PressableScale
@@ -196,7 +197,7 @@ export default function SettingsScreen() {
               accessibilityLabel="Set custom streaming region"
               style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}
             >
-              <Text variant="labelLg" colour={colors.primary} uppercase>
+              <Text variant="mono" colour={colors.primary} uppercase>
                 Set
               </Text>
             </PressableScale>
@@ -268,7 +269,7 @@ function Section({
 }) {
   return (
     <View style={{ paddingHorizontal: spacing.gutter, marginTop: spacing.xl }}>
-      <Text variant="labelLg" colour="onSurfaceVariant" uppercase>
+      <Text variant="mono" colour="onSurfaceVariant" uppercase>
         {title}
       </Text>
       {hint ? (
@@ -313,3 +314,7 @@ function ToggleRow({
     </View>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

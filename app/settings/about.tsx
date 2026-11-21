@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { Image } from 'expo-image';
 import { Platform, ScrollView, View } from 'react-native';
 
 import { radii, spacing } from '@/theme/tokens';
@@ -28,12 +29,20 @@ export default function AboutScreen() {
         <View
           style={{
             padding: spacing.lg,
-            borderRadius: radii.md,
+            borderRadius: radii.lg,
             backgroundColor: colors.surfaceContainerLow,
+            borderWidth: 1,
+            borderColor: colors.surfaceContainerHighest,
             alignItems: 'center',
           }}
         >
-          <Text variant="displayLg">Cliffhanger</Text>
+          <Image
+            source={require('../../assets/brand-logo.png')}
+            style={{ width: '100%', maxWidth: 300, aspectRatio: 940 / 232 }}
+            contentFit="contain"
+            accessible
+            accessibilityLabel="Cliffhanger"
+          />
           <Text variant="labelSm" colour="onSurfaceVariant" style={{ marginTop: spacing.xs }}>
             {`Version ${version}${buildNumber ? ` (${buildNumber})` : ''}`}
           </Text>
@@ -44,7 +53,7 @@ export default function AboutScreen() {
           no accounts required.
         </Text>
 
-        <Text variant="labelLg" colour="onSurfaceVariant" uppercase style={{ marginTop: spacing.xl, marginBottom: spacing.sm }}>
+        <Text variant="mono" colour="onSurfaceVariant" uppercase style={{ marginTop: spacing.xl, marginBottom: spacing.sm }}>
           Credits
         </Text>
         <Text variant="bodyMd" style={{ lineHeight: 22 }}>
@@ -55,3 +64,7 @@ export default function AboutScreen() {
     </Screen>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

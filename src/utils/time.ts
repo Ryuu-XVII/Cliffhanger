@@ -15,6 +15,39 @@ export function formatCountdown(secondsUntil: number): string {
   return `${minutes}m`;
 }
 
+/** 24h wall-clock time ("21:30") for a unix-seconds instant. */
+export function formatClock(seconds: number): string {
+  const date = new Date(seconds * 1000);
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+/** The Home masthead overline: "THU 19 NOV  ·  21:07". */
+export function formatMastheadDate(now: Date): string {
+  const weekday = now.toLocaleDateString('en-GB', { weekday: 'short' });
+  const month = now.toLocaleDateString('en-GB', { month: 'short' });
+  const clock = formatClock(Math.floor(now.getTime() / 1000));
+  return `${weekday} ${now.getDate()} ${month}  ·  ${clock}`.toUpperCase();
+}
+
+/** "This morning" / "This afternoon" / "Tonight" for the Home greeting. */
+export function greetingFor(now: Date): string {
+  const hour = now.getHours();
+  if (hour >= 5 && hour < 12) return 'This morning';
+  if (hour >= 12 && hour < 17) return 'This afternoon';
+  return 'Tonight';
+}
+
+/** Countdown pill copy: "IN 23 MIN", "IN 1H 53M", or a day name past today. */
+export function countdownPillLabel(airingAtSeconds: number, now: Date): string {
+  const day = airingDayLabel(airingAtSeconds, now);
+  if (day !== 'Today') return day;
+  const secondsUntil = airingAtSeconds - Math.floor(now.getTime() / 1000);
+  if (secondsUntil <= 0) return 'Airing now';
+  const hours = Math.floor(secondsUntil / 3_600);
+  const minutes = Math.floor((secondsUntil % 3_600) / 60);
+  return hours > 0 ? `in ${hours}h ${minutes}m` : `in ${Math.max(1, minutes)} min`;
+}
+
 export function airingDayLabel(airingAtSeconds: number, now = new Date()): string {
   const airing = new Date(airingAtSeconds * 1000);
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();

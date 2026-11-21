@@ -13,7 +13,7 @@ build still runs, but it will be debug-signed and push will not work.
 | `.env` | Copy `.env.example` and fill in | Supabase auth and sync |
 | `google-services.json` | `npm run fetch:google-services` | FCM registration, so no push notifications |
 | `credentials/cliffhanger-upload.jks` | **Restore from your backup** | Release builds fall back to debug signing |
-| `credentials/keystore.properties` | **Restore from your backup** | Same |
+| `credentials/keystore.properties` | **Restore from your backup** | Same. Gradle reads the passwords straight out of this file at build time; they are never written into `android/`. |
 | `android/local.properties` | `sdk.dir=<path to Android SDK>` | Gradle cannot find the SDK |
 
 > **The upload keystore cannot be regenerated.** Google Play ties a listing to
@@ -23,6 +23,12 @@ build still runs, but it will be debug-signed and push will not work.
 > `credentials/` folder somewhere off this machine before publishing.
 
 ## Cutting a release
+
+For an account-enabled local build, pull the production client settings with
+`npx eas env:pull --environment production --path .env.local` before bundling.
+Verify that `EXPO_PUBLIC_SUPABASE_URL` and
+`EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are populated. Expo-hosted builds load
+the selected environment directly.
 
 1. Bump `expo.version` and `expo.android.versionCode` in `app.json`.
    `versionCode` must increase on every upload; Play rejects a repeat.
@@ -63,7 +69,14 @@ The app talks to Supabase project `sturyqkojzjlxmnxmvud` (`Cliffhanger`, eu-west
 
 - Schema lives in `supabase/schema.sql`; incremental changes in `supabase/migrations/`.
 - Edge function `airing-notifications` runs on a cron (`supabase/cron.sql`) and
-  needs `CRON_SECRET` set in the function's environment.
+  needs `CRON_SECRET` set in the function's environment. The cron job reads the
+  same value out of Supabase Vault to authenticate its request, so both halves
+  must be set: see the header of `supabase/cron.sql` for the one-time
+  `vault.create_secret` call.
+- Apply `supabase/migrations/` in order before deploying a function that depends
+  on a new column.
+- Apply `202611200001_library_snapshot.sql` before releasing this client so
+  signed-in devices can reconcile library and list deletions.
 - Redeploy the function after editing it — editing the file alone changes nothing.
 
 ## Still needs a human

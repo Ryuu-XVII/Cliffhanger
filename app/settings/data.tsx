@@ -7,6 +7,7 @@ import {
   buildJsonExport,
   buildMalXmlExport,
   importFromAniList,
+  importFromJson,
   importFromMalXml,
   shareExport,
   syncToAniList,
@@ -34,6 +35,8 @@ export default function DataSettingsScreen() {
   const entries = useMemo(() => Object.values(entryMap), [entryMap]);
   const linked = useAuthStore((state) => state.linked);
   const [busy, setBusy] = useState<string | null>(null);
+  /** Pushing to AniList is rate limited to minutes, so it reports its progress. */
+  const [progress, setProgress] = useState<string | null>(null);
 
   const run = async (key: string, work: () => Promise<void>) => {
     if (busy) return;
@@ -44,7 +47,18 @@ export default function DataSettingsScreen() {
       toast.error(error instanceof Error ? error.message : 'That did not work');
     } finally {
       setBusy(null);
+      setProgress(null);
     }
+  };
+
+  /** Picks a file and hands back its text, or null when the user cancels. */
+  const pickTextFile = async (types: string[]): Promise<string | null> => {
+    const picked = await DocumentPicker.getDocumentAsync({
+      type: types,
+      copyToCacheDirectory: true,
+    });
+    if (picked.canceled || !picked.assets?.[0]) return null;
+    return new File(picked.assets[0].uri).textSync();
   };
 
   const spinner = (key: string) =>
@@ -59,8 +73,10 @@ export default function DataSettingsScreen() {
           style={{
             marginHorizontal: spacing.gutter,
             padding: spacing.md,
-            borderRadius: radii.md,
+            borderRadius: radii.lg,
             backgroundColor: colors.surfaceContainerLow,
+            borderWidth: 1,
+            borderColor: colors.surfaceContainerHighest,
           }}
         >
           <Text variant="bodyMd">{`${entries.length} titles in your library`}</Text>
@@ -130,7 +146,13 @@ export default function DataSettingsScreen() {
           <Row
             icon="sync-outline"
             label="Sync local changes to AniList"
-            hint={linked.anilist ? 'Pushes progress, scores and notes' : 'Link your AniList account first'}
+            hint={
+              busy === 'anilist-push' && progress
+                ? progress
+                : linked.anilist
+                  ? 'Pushes progress, scores and notes'
+                  : 'Link your AniList account first'
+            }
             trailing={spinner('anilist-push')}
             onPress={() =>
               void run('anilist-push', async () => {
@@ -138,7 +160,12 @@ export default function DataSettingsScreen() {
                   toast.error('Link AniList in Account settings first');
                   return;
                 }
-                const result = await syncToAniList(entries);
+                // AniList takes 30 writes a minute, so a large library is
+                // genuinely minutes of work - say where it is up to rather than
+                // showing an unmoving spinner the whole time.
+                const result = await syncToAniList(entries, (done, total) =>
+                  setProgress(`Pushing ${done} of ${total}...`),
+                );
                 toast.success(
                   `${result.pushed} synced${result.failed ? `, ${result.failed} failed` : ''}`,
                 );
@@ -152,14 +179,8 @@ export default function DataSettingsScreen() {
             trailing={spinner('mal')}
             onPress={() =>
               void run('mal', async () => {
-                const picked = await DocumentPicker.getDocumentAsync({
-                  type: ['application/xml', 'text/xml', '*/*'],
-                  copyToCacheDirectory: true,
-                });
-                if (picked.canceled || !picked.assets?.[0]) return;
-
-                const file = new File(picked.assets[0].uri);
-                const xml = file.textSync();
+                const xml = await pickTextFile(['application/xml', 'text/xml', '*/*']);
+                if (xml === null) return;
                 const result = await importFromMalXml(xml);
 
                 toast.success(`${result.added} added, ${result.updated} updated`);
@@ -172,6 +193,22 @@ export default function DataSettingsScreen() {
               })
             }
           />
+          <Row
+            icon="refresh-outline"
+            label="Restore a Cliffhanger backup"
+            hint="From a JSON export made above"
+            trailing={spinner('json-import')}
+            onPress={() =>
+              void run('json-import', async () => {
+                const json = await pickTextFile(['application/json', '*/*']);
+                if (json === null) return;
+                const result = importFromJson(json);
+                toast.success(
+                  `${result.added} added, ${result.updated} updated, ${result.skipped} skipped`,
+                );
+              })
+            }
+          />
         </Group>
 
         <Text
@@ -180,7 +217,7 @@ export default function DataSettingsScreen() {
           style={{ paddingHorizontal: spacing.gutter, marginTop: spacing.lg }}
         >
           Imports are idempotent. Running the same import twice updates your entries in place; it
-          never creates duplicates.
+          never creates duplicates, and a newer local edit is never overwritten by an older one.
         </Text>
       </ScrollView>
     </Screen>
@@ -191,7 +228,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   return (
     <View style={{ marginTop: spacing.xl }}>
       <Text
-        variant="labelLg"
+        variant="mono"
         colour="onSurfaceVariant"
         uppercase
         style={{ paddingHorizontal: spacing.gutter, marginBottom: spacing.sm }}
@@ -204,3 +241,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
     </View>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';
