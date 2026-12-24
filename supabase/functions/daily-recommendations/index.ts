@@ -1,8 +1,10 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.112.4';
 import {
-  anchorIds, discoveryGenres, fetchCatalogue, fetchGenreDiscovery, fetchPlanned, fetchTasteGraph, plannedIds, rankDailyPicks, tasteSignature,
+  anchorIds, cleanTasteEntry, discoveryGenres, fetchCatalogue, fetchGenreDiscovery, fetchPlanned, fetchTasteGraph, plannedIds, rankDailyPicks, tasteSignature,
   type Candidate, type DailyPick, type TasteEntry,
 } from '../_shared/recommendations.ts';
+import { isCronRequest } from '../_shared/cronAuth.ts';
+import { sendPushes } from '../_shared/push.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const PAGE_SIZE = 500;
@@ -42,9 +44,8 @@ async function loadEntries(uid: string): Promise<TasteEntry[]> {
       .gt('anilist_id', after).order('anilist_id').limit(PAGE_SIZE);
     if (error) throw error;
     for (const row of data ?? []) {
-      if (row.data?.snapshot && typeof row.data.status === 'string') {
-        entries.push({ ...row.data, anilistId: row.anilist_id });
-      }
+      const entry = cleanTasteEntry(row.data, row.anilist_id);
+      if (entry) entries.push(entry);
     }
     if (!data || data.length < PAGE_SIZE) return entries;
     after = data[data.length - 1].anilist_id;
@@ -113,33 +114,23 @@ async function deliver(): Promise<number> {
   if (error) throw error;
   const pushes = (data ?? []) as Push[];
   if (!pushes.length) return 0;
-  const accessToken = Deno.env.get('EXPO_ACCESS_TOKEN');
-  const response = await fetch('https://exp.host/--/api/v2/push/send', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}),
-    },
-    body: JSON.stringify(pushes.map((push) => ({
-      to: push.push_token,
-      title: 'Your daily anime picks',
-      body: 'Five picks for what to watch now and what to look forward to.',
-      channelId: 'recommendations',
-      sound: 'default',
-      ttl: 12 * 60 * 60,
-      data: { kind: 'daily-recommendations', day: push.local_day, accountId: push.account_id },
-    }))),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const payload = await response.json().catch(() => null);
-  const tickets = Array.isArray(payload?.data) ? payload.data : [];
+  const tickets = await sendPushes(pushes.map((push) => ({
+    to: push.push_token,
+    title: 'Your daily anime picks',
+    body: 'Five picks for what to watch now and what to look forward to.',
+    channelId: 'recommendations',
+    sound: 'default',
+    ttl: 12 * 60 * 60,
+    data: { kind: 'daily-recommendations', day: push.local_day, accountId: push.account_id },
+  })), Deno.env.get('EXPO_ACCESS_TOKEN'));
   let accepted = 0;
   await Promise.all(pushes.map(async (push, index) => {
     const ticket = tickets[index];
-    const transient = response.status === 429 || ticket?.details?.error === 'MessageRateExceeded';
+    const reason = ticket?.details?.error;
+    const transient = reason === 'MessageRateExceeded';
     const status = ticket?.status === 'ok' ? 'accepted'
       : transient && push.attempts < 3 ? 'pending'
-      : ticket?.status === 'error' || response.status < 500 && !response.ok ? 'rejected'
+      : ticket?.status === 'error' && reason !== 'ServerError' ? 'rejected'
       : 'attempted';
     if (status === 'accepted') accepted += 1;
     const { error: statusError } = await db.from('daily_recommendations').update({ push_status: status })
@@ -155,8 +146,7 @@ async function deliver(): Promise<number> {
 }
 
 Deno.serve(async (request) => {
-  const secret = Deno.env.get('CRON_SECRET');
-  if (!secret || request.headers.get('authorization') !== 'Bearer ' + secret) {
+  if (!await isCronRequest(request.headers.get('authorization'), Deno.env.get('CRON_SECRET'))) {
     return new Response('Unauthorized', { status: 401 });
   }
   if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });

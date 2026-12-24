@@ -48,6 +48,42 @@ export interface DailyPick {
     | { kind: 'theme'; theme: string };
 }
 
+const text = (value: unknown, limit: number): string | null =>
+  typeof value === 'string' && value.length <= limit ? value : null;
+
+/**
+ * Rows are written directly by accounts, and their genres go into a catalogue
+ * query shared by a whole batch. Keeps only bounded fields of the right type.
+ */
+export function cleanTasteEntry(data: unknown, anilistId: number): TasteEntry | null {
+  const raw = data as Partial<TasteEntry> | null;
+  const snapshot = raw?.snapshot;
+  if (!raw || !snapshot || typeof snapshot !== 'object') return null;
+  const status = text(raw.status, 20);
+  if (!status) return null;
+  const number = (value: unknown) => (typeof value === 'number' ? value : null);
+  const genres: unknown[] = Array.isArray(snapshot.genres) ? snapshot.genres.slice(0, 40) : [];
+  return {
+    anilistId,
+    mediaType: text(raw.mediaType, 20) ?? undefined,
+    status,
+    progress: number(raw.progress) ?? 0,
+    score: number(raw.score),
+    rewatches: number(raw.rewatches) ?? 0,
+    updatedAt: number(raw.updatedAt) ?? Number.NaN,
+    snapshot: {
+      title: {
+        english: text(snapshot.title?.english, 500),
+        romaji: text(snapshot.title?.romaji, 500),
+        native: text(snapshot.title?.native, 500),
+      },
+      genres: genres.filter((genre): genre is string => text(genre, 40) !== null),
+      format: text(snapshot.format, 20),
+      totalEpisodes: number(snapshot.totalEpisodes),
+    },
+  };
+}
+
 const DAY_MS = 86_400_000;
 const weights: Record<string, number> = {
   PLANNING: 0.75, WATCHING: 1.25, REWATCHING: 2.35, COMPLETED: 1.55, ON_HOLD: 0.15, DROPPED: -1.25,

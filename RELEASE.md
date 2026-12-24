@@ -82,6 +82,8 @@ The app talks to Supabase project `sturyqkojzjlxmnxmvud` (`Cliffhanger`, eu-west
   functions with `--no-verify-jwt` so their `CRON_SECRET` checks authenticate
   scheduled requests, then apply `supabase/cron.sql`. If the Expo project uses
   enhanced push security, set `EXPO_ACCESS_TOKEN` for both senders.
+- Apply `202612240001_abuse_limits.sql` and redeploy both functions together. It caps
+  what one account can store, so a hostile account cannot stop everyone's alerts.
 - Redeploy the function after editing it — editing the file alone changes nothing.
 
 ## Still needs a human

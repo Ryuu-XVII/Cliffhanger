@@ -1,4 +1,7 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.112.4';
+import { isCronRequest } from '../_shared/cronAuth.ts';
+import { sendPushes } from '../_shared/push.ts';
+import { isQuietHours } from '../_shared/quietHours.ts';
 import { readPushTickets } from './pushTickets.ts';
 
 const supabase = createClient(
@@ -11,6 +14,11 @@ const anilistEndpoint = 'https://graphql.anilist.co';
 const PUSH_CHUNK = 100;
 /** Rows per entries page; PostgREST would otherwise silently stop at 1000. */
 const ENTRY_PAGE = 1000;
+/**
+ * Accounts per lookup. An account keeps at most 10 devices, so a page of 100
+ * stays inside the same 1000-row ceiling and no account can crowd out another.
+ */
+const ACCOUNT_PAGE = 100;
 /**
  * How far back to look for episodes that have already aired. The job runs
  * hourly, so one hour would be the minimum; two gives a run that was skipped or
@@ -51,8 +59,7 @@ function resolveTitle(title: TitleSet | null, language: string): string {
  * never fire at all.
  */
 Deno.serve(async (request) => {
-  const cronSecret = Deno.env.get('CRON_SECRET');
-  if (!cronSecret || request.headers.get('authorization') !== 'Bearer ' + cronSecret) return new Response('Unauthorized', { status: 401 });
+  if (!await isCronRequest(request.headers.get('authorization'), Deno.env.get('CRON_SECRET'))) return new Response('Unauthorized', { status: 401 });
   if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 
   const now = Math.floor(Date.now() / 1000);
@@ -63,18 +70,21 @@ Deno.serve(async (request) => {
    * everyone after the cut simply stopped receiving notifications - and nothing
    * anywhere would have said so.
    */
-  const entries: Array<{ user_id: string; anilist_id: number; data: unknown }> = [];
+  const entries: Array<{ user_id: string; anilist_id: number; notify: unknown }> = [];
   for (let from = 0; ; from += ENTRY_PAGE) {
     const { data, error } = await supabase
       .from('entries')
-      .select('user_id,anilist_id,data')
+      .select('user_id,anilist_id,notify:data->notify')
       .in('data->>status', ['WATCHING', 'REWATCHING'])
       .order('user_id', { ascending: true })
       .order('anilist_id', { ascending: true })
       .range(from, from + ENTRY_PAGE - 1);
     if (error) return Response.json({ error: error.message }, { status: 500 });
     if (!data || data.length === 0) break;
-    entries.push(...data);
+    // Keep only the flag: the rest of the row is unbounded account data.
+    for (const { user_id, anilist_id, notify } of data) {
+      entries.push({ user_id, anilist_id, notify: typeof notify === 'boolean' ? notify : null });
+    }
     if (data.length < ENTRY_PAGE) break;
   }
   if (entries.length === 0) return Response.json({ sent: 0, claimed: 0 });
@@ -107,14 +117,24 @@ Deno.serve(async (request) => {
 
   // Batch the per-user lookups instead of querying inside the loop - the old
   // version issued one profile and one devices query per matching entry.
-  const userIds = Array.from(new Set(entries.map((row) => row.user_id)));
-  const [{ data: profiles, error: profileError }, { data: devices, error: deviceError }] = await Promise.all([
-    supabase.from('profiles').select('id,settings').in('id', userIds),
-    supabase.from('devices').select('user_id,token,timezone_offset_minutes,local_schedule_until,updated_at').in('user_id', userIds).order('updated_at', { ascending: false }),
-  ]);
-  if (profileError || deviceError) return Response.json({ error: 'Could not load notification preferences or devices' }, { status: 500 });
+  const userIds = Array.from(new Set(
+    relevant.flatMap((airing) => (entriesByMedia.get(airing.media!.id) ?? []).map((row) => row.user_id)),
+  ));
+  const settingsByUser = new Map<string, Record<string, unknown>>();
+  const devices: Array<{
+    user_id: string; token: string; timezone_offset_minutes: number | null; local_schedule_until: number | null;
+  }> = [];
+  for (let index = 0; index < userIds.length; index += ACCOUNT_PAGE) {
+    const ids = userIds.slice(index, index + ACCOUNT_PAGE);
+    const [profilePage, devicePage] = await Promise.all([
+      supabase.from('profiles').select('id,settings').in('id', ids),
+      supabase.from('devices').select('user_id,token,timezone_offset_minutes,local_schedule_until,updated_at').in('user_id', ids).order('updated_at', { ascending: false }),
+    ]);
+    if (profilePage.error || devicePage.error) return Response.json({ error: 'Could not load notification preferences or devices' }, { status: 500 });
+    for (const row of profilePage.data ?? []) settingsByUser.set(row.id, (row.settings ?? {}) as Record<string, unknown>);
+    devices.push(...(devicePage.data ?? []));
+  }
 
-  const settingsByUser = new Map((profiles ?? []).map((row) => [row.id, (row.settings ?? {}) as Record<string, unknown>]));
   const tokensByUser = new Map<string, string[]>();
   /*
    * §11 "Handle timezone correctly - airing times are JST; users are not."
@@ -136,7 +156,7 @@ Deno.serve(async (request) => {
    * locally must not silence a second device that is relying on push.
    */
   const horizonByToken = new Map<string, number>();
-  for (const device of devices ?? []) {
+  for (const device of devices) {
     const list = tokensByUser.get(device.user_id) ?? [];
     list.push(device.token);
     tokensByUser.set(device.user_id, list);
@@ -167,15 +187,14 @@ Deno.serve(async (request) => {
     const mediaId = airing.media!.id;
     for (const entry of entriesByMedia.get(mediaId) ?? []) {
       const settings = settingsByUser.get(entry.user_id) ?? {};
-      const entryData = (entry.data ?? {}) as Record<string, unknown>;
 
       if (settings.notificationsEnabled !== true) continue;
-      if (entryData.notify === false) continue;
+      if (entry.notify === false) continue;
       // Opt-in, matching DEFAULT_SETTINGS on the client. Testing for an explicit
       // `false` treated a user with no synced profile row as opted *in*, which
       // is the exact inversion of what the app asks them during onboarding.
-      if (entryData.notify !== true && settings.notifyOnAiringDefault !== true) continue;
-      const quietHours = settings.quietHours as { start?: string; end?: string } | null;
+      if (entry.notify !== true && settings.notifyOnAiringDefault !== true) continue;
+      const { quietHours, titleLanguage } = settings;
       const offset = offsetByUser.get(entry.user_id) ?? 0;
       const tokens = isQuietHours(quietHours, offset, now) ? [] : tokensNeedingPush(entry.user_id, airing.airingAt);
       if (tokens.length === 0 && isQuietHours(quietHours, offset, airing.airingAt)) continue;
@@ -186,7 +205,7 @@ Deno.serve(async (request) => {
         user_id: entry.user_id,
         anilist_id: mediaId,
         episode: airing.episode,
-        title: resolveTitle(airing.media!.title, String(settings.titleLanguage ?? 'english')),
+        title: resolveTitle(airing.media!.title, typeof titleLanguage === 'string' ? titleLanguage : 'english'),
         created_at: new Date(airing.airingAt * 1000).toISOString(),
         tokens,
       });
@@ -262,25 +281,7 @@ Deno.serve(async (request) => {
     claimed += outgoing.length;
 
     const ids = outgoing.map((item) => item.receipt.id);
-    let outcome;
-    try {
-      const push = await fetch('https://exp.host/--/api/v2/push/send', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}),
-        },
-        body: JSON.stringify(outgoing.map((item) => item.message)),
-      });
-      outcome = push.ok
-        ? readPushTickets(ids, (await push.json())?.data)
-        : { accepted: 0, rejected: ids, unconfirmed: 0 };
-    } catch {
-      // Expo may have received the request. Keep the claims when no response
-      // confirmed a rejection, so the next run cannot duplicate those alerts.
-      unconfirmed += ids.length;
-      continue;
-    }
+    const outcome = readPushTickets(ids, await sendPushes(outgoing.map((item) => item.message), accessToken));
 
     sent += outcome.accepted;
     unconfirmed += outcome.unconfirmed;
@@ -297,21 +298,4 @@ Deno.serve(async (request) => {
 async function hashToken(token: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-function isQuietHours(quiet: { start?: string; end?: string } | null, offset: number, atSeconds: number): boolean {
-  if (!quiet?.start || !quiet.end) return false;
-  const local = new Date(atSeconds * 1000 + offset * 60_000);
-  const minutes = local.getUTCHours() * 60 + local.getUTCMinutes();
-  const parse = (value: string): number | null => {
-    const [h, m] = value.split(':').map(Number);
-    if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
-    return h * 60 + m;
-  };
-  const start = parse(quiet.start);
-  const end = parse(quiet.end);
-  // A malformed or empty window means "no quiet hours", never "always quiet" -
-  // NaN comparisons are all false, which silently suppressed every alert.
-  if (start === null || end === null || start === end) return false;
-  return start < end ? minutes >= start && minutes < end : minutes >= start || minutes < end;
 }
