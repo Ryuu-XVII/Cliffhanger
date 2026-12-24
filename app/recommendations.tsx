@@ -1,19 +1,23 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 
 import { resolveTitle } from '@/data/titles';
 import { availabilityLabels, useDailyRecommendations, useRecommendationInbox } from '@/features/recommendations/dailyRecommendations';
+import { pickReason } from '@/features/recommendations/pickReason';
+import { Enter } from '@/motion';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { BlockLoader } from '@/fx/BlockLoader';
 import { useTheme } from '@/theme/ThemeProvider';
-import { radii, spacing } from '@/theme/tokens';
+import { spacing } from '@/theme/tokens';
 import { Cover } from '@/ui/Cover';
 import { ScreenHeader } from '@/ui/Header';
-import { Glyph } from '@/ui/Icon';
 import { Screen } from '@/ui/Screen';
 import { EmptyState, ErrorState } from '@/ui/States';
 import { Text } from '@/ui/Text';
 import type { DailyPick } from '../supabase/functions/_shared/recommendations';
+
+const COUNT_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five'];
 
 function premiereLabel(premiere: DailyPick['premiere']): string | null {
   const year = premiere?.year;
@@ -44,19 +48,26 @@ export default function RecommendationsScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title="Daily picks" overline={dateLabel} showBack />
-      <ScrollView contentContainerStyle={{ gap: spacing.md, paddingHorizontal: spacing.gutter, paddingBottom: spacing.xl }}>
+      <ScreenHeader title="Daily picks" showBack />
+      <ScrollView contentContainerStyle={{ paddingBottom: 32 }} showsVerticalScrollIndicator={false}>
         {picks.length ? (
-          <>
-            <Text variant="bodyMd" colour="onSurfaceVariant">
-              Anime to start now, upcoming premieres, and picks based on your library.
+          <View style={{ paddingHorizontal: spacing.gutter, gap: 18 }}>
+            <Text variant="body" colour="onSurfaceVariant">
+              {`${dateLabel}. ${COUNT_WORDS[picks.length] ?? picks.length} anime to start now or look forward to.`}
             </Text>
-            {picks.map((pick) => <PickRow key={pick.id} pick={pick} onPress={() => {
-              router.push({ pathname: '/title/[id]', params: { id: String(pick.id) } });
-            }} />)}
-          </>
+            <View style={{ gap: 20 }}>
+              {picks.map((pick, index) => (
+                <Enter key={pick.id} index={index} step={90} from={index % 2 ? 'right' : 'left'}>
+                <PickRow
+                  pick={pick}
+                  onPress={() => router.push({ pathname: '/title/[id]', params: { id: String(pick.id) } })}
+                />
+                </Enter>
+              ))}
+            </View>
+          </View>
         ) : list.isPending ? (
-          <ActivityIndicator color={colors.primary} accessibilityLabel="Loading your anime picks" />
+          <BlockLoader label="Loading your anime picks" />
         ) : list.isError ? (
           <ErrorState error={list.error} onRetry={() => void list.refetch()} />
         ) : (
@@ -73,35 +84,29 @@ export default function RecommendationsScreen() {
 }
 
 function PickRow({ pick, onPress }: { pick: DailyPick; onPress: () => void }) {
-  const { colors } = useTheme();
   const language = useSettingsStore((state) => state.settings.titleLanguage);
   const title = resolveTitle(pick.title, language);
   const premiere = pick.availability === 'upcoming' ? premiereLabel(pick.premiere) : null;
-  const reason = pick.reason;
-  const explanation = reason.kind === 'planned' ? 'On your Watch Later list'
-    : reason.kind === 'sequel' ? 'Continues ' + resolveTitle(reason.title, language)
-    : reason.kind === 'similar' ? 'Similar to ' + resolveTitle(reason.title, language)
-    : reason.kind === 'genre' ? 'Matches your interest in ' + reason.genre
-    : reason.kind === 'theme' ? 'Shares a theme you like · ' + reason.theme
-    : 'Popular with anime fans';
+  const availability = premiere ? `Starts ${premiere}` : availabilityLabels[pick.availability];
+  const reason = pickReason(pick, language);
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${title}. ${availabilityLabels[pick.availability]}. ${explanation}`}
+      accessibilityLabel={`${title}. ${availability}. ${reason}`}
       onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: 'row', gap: spacing.md, alignItems: 'center', padding: spacing.sm,
-        borderRadius: radii.lg, backgroundColor: colors.surfaceContainerLow, opacity: pressed ? 0.75 : 1,
-      })}
+      style={({ pressed }) => ({ flexDirection: 'row', gap: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}
     >
-      <Cover uri={pick.cover} width={72} height={102} thumbnail />
-      <View style={{ flex: 1, gap: spacing.xs }}>
-        <Text variant="labelSm" colour={colors.primary}>{availabilityLabels[pick.availability]}{premiere ? ' · ' + premiere : ''}</Text>
-        <Text variant="headlineSm" numberOfLines={2}>{title}</Text>
-        <Text variant="labelSm" colour="onSurfaceVariant">{explanation}</Text>
+      <Cover uri={pick.cover} width={96} height={136} thumbnail />
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text variant="label" colour="onSurfaceVariant">{availability}</Text>
+        <Text variant="section" numberOfLines={3}>{title}</Text>
+        <Text variant="small" colour="onSurfaceVariant">{reason}</Text>
       </View>
-      <Glyph name="arrowUpRight" size={18} color={colors.onSurfaceVariant} />
     </Pressable>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

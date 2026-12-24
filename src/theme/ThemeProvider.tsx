@@ -1,16 +1,24 @@
 import React, { createContext, useContext, useMemo } from 'react';
 import { useWindowDimensions, type TextStyle } from 'react-native';
 
+import type { ThemeId } from '@/data/models';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { accents, oledPalette, palette, type Palette } from './tokens';
+import { accents, dayPalette, oledPalette, palette, type Palette } from './tokens';
 import { scaleType, type TypeToken, type as typeScale } from './typography';
 
 export interface Theme {
   colors: Palette;
   /** Typography already scaled for the current OS font scale. */
   type: Record<TypeToken, TextStyle>;
-  isOled: boolean;
+  isDay: boolean;
 }
+
+/** 'obsidian' is the stored id for Night; renaming it would orphan synced settings. */
+const PALETTES: Record<ThemeId, Palette> = {
+  obsidian: palette,
+  day: dayPalette,
+  oled: oledPalette,
+};
 
 const ThemeContext = createContext<Theme | null>(null);
 
@@ -20,17 +28,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const { fontScale } = useWindowDimensions();
 
   const value = useMemo<Theme>(() => {
-    const isOled = themeId === 'oled';
-    const base = isOled ? oledPalette : palette;
-    // Installs from before the redesign may still hold a retired accent id.
-    const accent = accents[accentId] ?? accents.signal;
-    const colors: Palette = { ...base, ...accent, surfaceTint: accent.primary };
-
+    // Installs from before a redesign may still hold a retired theme or accent.
+    const base = PALETTES[themeId] ?? palette;
+    const { next, onNext } = accents[accentId] ?? accents.signal;
     const type = Object.fromEntries(
       Object.entries(typeScale).map(([key, style]) => [key, scaleType(style, fontScale)]),
     ) as Record<TypeToken, TextStyle>;
 
-    return { colors, type, isOled };
+    return { colors: { ...base, next, onNext }, type, isDay: themeId === 'day' };
   }, [themeId, accentId, fontScale]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import React from 'react';
@@ -15,8 +14,9 @@ import { relationLabel } from '@/data/transforms';
 import { resolveTitle } from '@/data/titles';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { radii, spacing } from '@/theme/tokens';
-import { useTheme } from '@/theme/ThemeProvider';
+import { Button } from '@/ui/Button';
 import { Cover } from '@/ui/Cover';
+import { SectionHeader } from '@/ui/Header';
 import { PressableScale } from '@/ui/PressableScale';
 import { Text } from '@/ui/Text';
 
@@ -32,28 +32,28 @@ export function RelationsRail({ edges }: { edges: AniListRelationEdge[] | null |
   if (valid.length === 0) return null;
 
   return (
-    <RailShell title="Related entries">
+    <RailShell title="Related">
       {valid.map((edge) => (
         <PressableScale
           key={`${edge.node.id}:${edge.relationType ?? ''}`}
           onPress={() =>
             router.push({ pathname: '/title/[id]', params: { id: String(edge.node.id) } })
           }
-          radiusFrom={radii.md}
-          radiusTo={radii.lg}
+          radiusFrom={radii.art}
+          rotateTo={0}
           accessibilityLabel={`${resolveTitle(edge.node.title, language)}, ${relationLabel(edge.relationType)}`}
-          style={{ width: 124 }}
+          style={{ width: 112 }}
         >
           <Cover
             uri={edge.node.coverImage?.large ?? edge.node.coverImage?.extraLarge ?? null}
-            width={124}
-            height={186}
-            radius={radii.md}
+            width={112}
+            height={158}
+            radius={radii.art}
           />
-          <Text variant="bodyMd" numberOfLines={1} style={{ marginTop: spacing.sm }}>
+          <Text variant="label" numberOfLines={1} style={{ marginTop: 8 }}>
             {resolveTitle(edge.node.title, language)}
           </Text>
-          <Text variant="labelSm" colour="onSurfaceVariant" numberOfLines={1}>
+          <Text variant="small" colour="onSurfaceVariant" numberOfLines={1}>
             {relationLabel(edge.relationType)}
           </Text>
         </PressableScale>
@@ -69,23 +69,23 @@ export function RecommendationsRail({ items }: { items: AniListMediaLite[] }) {
   if (items.length === 0) return null;
 
   return (
-    <RailShell title="If you liked this">
+    <RailShell title="If you like this">
       {items.map((media) => (
         <PressableScale
           key={media.id}
           onPress={() => router.push({ pathname: '/title/[id]', params: { id: String(media.id) } })}
-          radiusFrom={radii.md}
-          radiusTo={radii.lg}
+          radiusFrom={radii.art}
+          rotateTo={0}
           accessibilityLabel={resolveTitle(media.title, language)}
-          style={{ width: 124 }}
+          style={{ width: 112 }}
         >
           <Cover
             uri={media.coverImage?.large ?? media.coverImage?.extraLarge ?? null}
-            width={124}
-            height={186}
-            radius={radii.md}
+            width={112}
+            height={158}
+            radius={radii.art}
           />
-          <Text variant="bodyMd" numberOfLines={2} style={{ marginTop: spacing.sm }}>
+          <Text variant="label" numberOfLines={2} style={{ marginTop: 8 }}>
             {resolveTitle(media.title, language)}
           </Text>
         </PressableScale>
@@ -109,14 +109,14 @@ export function CharactersRail({ edges }: { edges: AniListCharacterEdge[] | null
               uri={edge.node?.image?.large ?? null}
               width={104}
               height={140}
-              radius={radii.md}
+              radius={radii.art}
               accessibilityLabel={edge.node?.name?.full ?? 'Character'}
             />
-            <Text variant="bodyMd" numberOfLines={2} style={{ marginTop: spacing.sm }}>
+            <Text variant="label" numberOfLines={2} style={{ marginTop: 8 }}>
               {edge.node?.name?.full ?? 'Unknown'}
             </Text>
             {actor?.name?.full ? (
-              <Text variant="labelSm" colour="onSurfaceVariant" numberOfLines={1}>
+              <Text variant="small" colour="onSurfaceVariant" numberOfLines={1}>
                 {actor.name.full}
               </Text>
             ) : null}
@@ -135,18 +135,18 @@ export function StaffRail({ edges }: { edges: AniListStaffEdge[] | null | undefi
   return (
     <RailShell title="Staff">
       {valid.map((edge) => (
-        <View key={`${edge.node?.id}:${edge.role ?? ''}`} style={{ width: 112 }}>
+        <View key={`${edge.node?.id}:${edge.role ?? ''}`} style={{ width: 104 }}>
           <Cover
             uri={edge.node?.image?.large ?? null}
-            width={112}
-            height={144}
-            radius={radii.md}
+            width={104}
+            height={140}
+            radius={radii.art}
             accessibilityLabel={edge.node?.name?.full ?? 'Staff member'}
           />
-          <Text variant="bodyMd" numberOfLines={2} style={{ marginTop: spacing.sm }}>
+          <Text variant="label" numberOfLines={2} style={{ marginTop: 8 }}>
             {edge.node?.name?.full ?? 'Unknown'}
           </Text>
-          <Text variant="labelSm" colour="onSurfaceVariant" numberOfLines={2}>
+          <Text variant="small" colour="onSurfaceVariant" numberOfLines={2}>
             {edge.role ?? 'Staff'}
           </Text>
         </View>
@@ -161,83 +161,35 @@ export function StaffRail({ edges }: { edges: AniListStaffEdge[] | null | undefi
  * compliance) and never embeds video.
  */
 export function StreamingRow({ options }: { options: StreamingOption[] }) {
-  const { colors } = useTheme();
   if (options.length === 0) return null;
 
   return (
-    <RailShell title="Where to watch" subtitle="Official services, where licensed in your region">
-      {options.map((option) => (
-        <PressableScale
-          key={option.id}
-          onPress={() => void WebBrowser.openBrowserAsync(option.url)}
-          scaleTo={0.95}
-          rotateTo={0}
-          accessibilityLabel={`Open ${option.label}`}
-          accessibilityHint="Opens the streaming service in your browser"
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            paddingVertical: spacing.sm + 2,
-            paddingHorizontal: spacing.md,
-            borderRadius: radii.full,
-            backgroundColor: colors.surfaceContainerHigh,
-          }}
-        >
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: option.colour,
-              marginRight: spacing.sm,
-            }}
+    <View style={{ marginTop: 30, gap: 12 }}>
+      <SectionHeader title="Where to watch" />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: spacing.gutter }}>
+        {options.map((option) => (
+          <Button
+            key={option.id}
+            label={option.label}
+            variant="secondary"
+            accessibilityHint="Opens the streaming service in your browser"
+            onPress={() => void WebBrowser.openBrowserAsync(option.url)}
+            style={{ flexGrow: 1, flexBasis: '45%' }}
           />
-          <Text variant="labelLg">{option.label}</Text>
-          <Ionicons
-            name="open-outline"
-            size={13}
-            color={colors.onSurfaceVariant}
-            style={{ marginLeft: spacing.sm }}
-          />
-        </PressableScale>
-      ))}
-    </RailShell>
+        ))}
+      </View>
+    </View>
   );
 }
 
-function RailShell({
-  title,
-  subtitle,
-  children,
-}: {
-  title: string;
-  subtitle?: string;
-  children: React.ReactNode;
-}) {
+function RailShell({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <View style={{ marginTop: spacing.xl }}>
-      <Text variant="displayLgMobile" style={{ paddingHorizontal: spacing.gutter }}>
-        {title}
-      </Text>
-      {subtitle ? (
-        <Text
-          variant="labelSm"
-          colour="onSurfaceVariant"
-          style={{ paddingHorizontal: spacing.gutter, marginTop: 2 }}
-        >
-          {subtitle}
-        </Text>
-      ) : null}
-
+    <View style={{ marginTop: 30, gap: 14 }}>
+      <SectionHeader title={title} />
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{
-          paddingHorizontal: spacing.gutter,
-          paddingTop: spacing.md,
-          gap: spacing.sm + 4,
-          alignItems: 'flex-start',
-        }}
+        contentContainerStyle={{ paddingHorizontal: spacing.gutter, gap: 12, alignItems: 'flex-start' }}
       >
         {children}
       </ScrollView>

@@ -1,8 +1,7 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 
 import { getViewer, setAniListToken } from '@/api/anilist';
 import {
@@ -20,17 +19,18 @@ import { supabaseConfigured } from '@/data/supabase';
 import { clearDeviceData, localStore } from '@/data/localStore';
 import { clearQueue } from '@/data/syncQueue';
 import { clearDeviceInboxCache } from '@/features/notifications/inboxStorage';
+import { Stagger } from '@/motion';
 import { useAuthStore } from '@/stores/authStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { toast } from '@/stores/toastStore';
-import { hairline, radii, spacing } from '@/theme/tokens';
-import { useTheme } from '@/theme/ThemeProvider';
-import { Input } from '@/ui/Input';
+import { spacing } from '@/theme/tokens';
 import { Button } from '@/ui/Button';
+import { Field } from '@/ui/Field';
 import { ScreenHeader } from '@/ui/Header';
 import { Row } from '@/ui/Row';
 import { Screen } from '@/ui/Screen';
+import { Section } from '@/ui/Section';
 import { Text } from '@/ui/Text';
 
 /**
@@ -41,7 +41,6 @@ import { Text } from '@/ui/Text';
 export default function AccountSettingsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { colors } = useTheme();
 
   const user = useAuthStore((state) => state.user);
   const isAnonymous = useAuthStore((state) => state.isAnonymous);
@@ -190,36 +189,26 @@ export default function AccountSettingsScreen() {
       <ScreenHeader title="Account" showBack />
 
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl * 2 }}>
-        <View
-          style={{
-            marginHorizontal: spacing.gutter,
-            padding: spacing.md,
-            borderRadius: radii.lg,
-            backgroundColor: colors.surfaceContainerLow,
-            borderWidth: 1,
-            borderColor: colors.surfaceContainerHighest,
-          }}
-        >
-          <Text variant="bodyMd">
-            {isAnonymous ? 'Signed in as a guest' : (user?.email ?? user?.user_metadata?.display_name ?? 'Signed in')}
+        <Stagger>
+        <View style={{ paddingHorizontal: spacing.gutter, paddingTop: 4, gap: 4 }}>
+          <Text variant="section">
+            {isAnonymous ? 'You’re using a guest library' : (user?.email ?? user?.user_metadata?.display_name ?? 'Signed in')}
           </Text>
-          <Text variant="labelSm" colour="onSurfaceVariant" style={{ marginTop: 4 }}>
-            {storageLabel()}
-          </Text>
+          <Text variant="small" colour="onSurfaceVariant">{storageLabel()}</Text>
 
           {isAnonymous ? (
             <Button
               label="Create account or sign in"
               onPress={() => router.push('/auth')}
               fullWidth
-              style={{ marginTop: spacing.md }}
+              style={{ marginTop: 14 }}
             />
           ) : (
             <Button
               label="Sign out"
               variant="secondary"
               fullWidth
-              style={{ marginTop: spacing.md }}
+              style={{ marginTop: 14 }}
               onPress={() =>
                 void signOutUser()
                   .then(() => toast.show('Signed out'))
@@ -230,11 +219,11 @@ export default function AccountSettingsScreen() {
         </View>
 
         {!isAnonymous && supabaseConfigured ? (
-          <Group title="Security">
+          <Section gap={2} title="Security">
             <Row
-              icon="person-outline"
+              icon="user"
               label="Change display name"
-              hint="Shown in headers and to other AniList-linked users"
+              hint="Shown on your profile"
               onPress={() => setExpanded(expanded === 'name' ? null : 'name')}
             />
             {expanded === 'name' ? (
@@ -254,9 +243,9 @@ export default function AccountSettingsScreen() {
             ) : null}
 
             <Row
-              icon="key-outline"
+              icon="key"
               label="Change password"
-              hint="Update the password you sign in with"
+              hint="The password you sign in with"
               onPress={() => setExpanded(expanded === 'password' ? null : 'password')}
             />
             {expanded === 'password' ? (
@@ -277,9 +266,9 @@ export default function AccountSettingsScreen() {
             ) : null}
 
             <Row
-              icon="mail-outline"
+              icon="mail"
               label="Change email"
-              hint="We will send a confirmation link to the new address"
+              hint="We’ll send a link to the new address"
               onPress={() => setExpanded(expanded === 'email' ? null : 'email')}
             />
             {expanded === 'email' ? (
@@ -298,47 +287,47 @@ export default function AccountSettingsScreen() {
                 }}
               />
             ) : null}
-          </Group>
+          </Section>
         ) : null}
 
-        <Group title="Linked services">
+        <Section gap={2} title="Linked services">
           <Row
-            icon="link-outline"
+            icon="link"
             label="AniList"
             hint={anilistHint()}
             onPress={connected ? () => void unlink() : () => void link()}
           />
           <Row
-            icon="server-outline"
+            icon="cloud"
             label="MyAnimeList"
-            hint="Read-only stats via Jikan. Two-way sync needs the official API."
+            hint="Scores only, read from Jikan"
           />
-        </Group>
+        </Section>
 
-        <Group title="Your data">
+        <Section gap={2} title="Your data">
           <Row
-            icon="download-outline"
+            icon="swap"
             label="Export your library"
             hint="JSON or MAL-compatible XML"
             onPress={() => router.push('/settings/data')}
           />
           <Row
-            icon="shield-checkmark-outline"
+            icon="shield"
             label="Privacy policy"
             hint="What we store, and what we never collect"
             onPress={() => router.push('/settings/privacy')}
           />
           <Row
-            icon="trash-outline"
+            icon="trash"
             label="Delete account and data"
             hint="Permanent. Nothing is kept."
             destructive
             onPress={busy ? undefined : confirmDelete}
           />
-        </Group>
+        </Section>
 
         <Text
-          variant="labelSm"
+          variant="small"
           colour="onSurfaceVariant"
           style={{ paddingHorizontal: spacing.gutter, marginTop: spacing.lg }}
         >
@@ -346,6 +335,7 @@ export default function AccountSettingsScreen() {
           AniList and is never redistributed. Deleting your account removes every document we hold
           for you.
         </Text>
+        </Stagger>
       </ScrollView>
     </Screen>
   );
@@ -370,9 +360,7 @@ function CredentialForm({
   secure?: boolean;
   keyboardType?: 'email-address' | 'default';
 }) {
-  const { colors } = useTheme();
   const [value, setValue] = useState('');
-  const [revealed, setRevealed] = useState(false);
 
   const submit = async () => {
     if (!value.trim() || busy) return;
@@ -388,77 +376,18 @@ function CredentialForm({
   };
 
   return (
-    <View
-      style={{
-        padding: spacing.md,
-        backgroundColor: colors.surfaceContainerLow,
-        borderBottomWidth: 1,
-        borderBottomColor: hairline,
-        gap: spacing.sm,
-      }}
-    >
-      <Text variant="mono" colour="onSurfaceVariant" uppercase>
-        {fieldLabel}
-      </Text>
-      <View style={{ justifyContent: 'center' }}>
-        <Input
-          value={value}
-          onChangeText={setValue}
-          placeholder={placeholder}
-          placeholderTextColor={colors.outline}
-          secureTextEntry={secure && !revealed}
-          keyboardType={keyboardType ?? 'default'}
-          autoCapitalize={keyboardType === 'email-address' ? 'none' : 'sentences'}
-          autoCorrect={false}
-          accessibilityLabel={fieldLabel}
-          style={{
-            // minHeight, not height: at the largest OS font size a line of body
-            // text is taller than this box, and a fixed height clips it.
-            minHeight: 52,
-            paddingVertical: spacing.xs,
-            paddingHorizontal: spacing.md,
-            paddingRight: secure ? spacing.xl + spacing.md : spacing.md,
-            borderRadius: radii.DEFAULT,
-            backgroundColor: colors.surfaceContainerHigh,
-            borderWidth: 1,
-            borderColor: hairline,
-          }}
-        />
-        {secure ? (
-          <Pressable
-            onPress={() => setRevealed((previous) => !previous)}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
-            style={{ position: 'absolute', right: spacing.md }}
-          >
-            <Ionicons
-              name={revealed ? 'eye-off-outline' : 'eye-outline'}
-              size={20}
-              color={colors.onSurfaceVariant}
-            />
-          </Pressable>
-        ) : null}
-      </View>
+    <View style={{ gap: 10, paddingBottom: 14 }}>
+      <Field
+        label={fieldLabel}
+        value={value}
+        onChangeText={setValue}
+        placeholder={placeholder}
+        secure={secure}
+        keyboardType={keyboardType ?? 'default'}
+        autoCapitalize={secure || keyboardType === 'email-address' ? 'none' : 'sentences'}
+        autoCorrect={false}
+      />
       <Button label={submitLabel} onPress={() => void submit()} loading={busy} fullWidth />
-    </View>
-  );
-}
-
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <View style={{ marginTop: spacing.xl }}>
-      <Text
-        variant="mono"
-        colour="onSurfaceVariant"
-        uppercase
-        style={{ paddingHorizontal: spacing.gutter, marginBottom: spacing.sm }}
-      >
-        {title}
-      </Text>
-      <View style={{ marginHorizontal: spacing.gutter, borderRadius: radii.md, overflow: 'hidden' }}>
-        {children}
-      </View>
     </View>
   );
 }

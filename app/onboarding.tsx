@@ -1,56 +1,54 @@
-import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import type { TitleLanguage } from '@/data/models';
 import { checkPermission, registerPushToken, syncAiringNotifications } from '@/features/notifications/notifications';
+import { LedgeArt, TitleArt, WeekArt } from '@/features/onboarding/art';
 import { markOnboarded } from '@/features/onboarding/state';
 import { MotionReveal } from '@/motion/MotionReveal';
 import { useReducedMotion } from '@/motion/useReducedMotion';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { toast } from '@/stores/toastStore';
-import { spacing } from '@/theme/tokens';
+import { radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Button } from '@/ui/Button';
-import { Chip } from '@/ui/Chip';
+import { Glyph } from '@/ui/Icon';
 import { Screen } from '@/ui/Screen';
 import { Text } from '@/ui/Text';
-import type { TitleLanguage } from '@/data/models';
 
 /**
  * F-12: at most three screens, skippable from the first frame, and it never
  * asks for an account. The only thing it collects is the title language, and
  * only because getting that wrong is visible on every screen afterwards (§4.6).
  */
-
 const PAGES = [
   {
-    icon: null,
+    art: LedgeArt,
     title: 'One tap logs an episode',
-    body: 'Your current shows sit on the home screen. Tap the plus. That is the whole ritual.',
+    body: 'Your shows sit on Home. The next episode hangs off the edge until you watch it.',
   },
   {
-    icon: 'notifications' as const,
-    title: 'Know when the next one drops',
-    body: 'Countdowns for everything you are watching, and an alert the moment an episode airs.',
+    art: WeekArt,
+    title: 'Know when the next one airs',
+    body: 'See the week ahead on Home, and get an alert when an episode lands.',
   },
   {
-    icon: 'language' as const,
+    art: TitleArt,
     title: 'Titles, your way',
-    body: 'Pick how titles read. You can change this any time in settings.',
+    body: 'Pick how titles read. You can change this in settings.',
   },
 ];
 
 const NOTIFICATIONS_PAGE = 1;
 const TITLE_LANGUAGE_PAGE = 2;
 
-const TITLE_LANGUAGE_OPTIONS: Array<[TitleLanguage, string]> = [
-  ['romaji', 'Romaji'],
-  ['english', 'English'],
-  ['native', 'Native'],
+/** One show in each form, because the names of the forms explain nothing. */
+const TITLE_LANGUAGE_OPTIONS: Array<[value: TitleLanguage, example: string, name: string]> = [
+  ['english', 'Frieren: Beyond Journey’s End', 'English'],
+  ['romaji', 'Sousou no Frieren', 'Romaji'],
+  ['native', '葬送のフリーレン', 'Japanese'],
 ];
 
 export default function Onboarding() {
@@ -109,16 +107,17 @@ export default function Onboarding() {
 
   return (
     <Screen>
-      <LinearGradient
-        colors={['rgba(255,74,36,0.28)', 'rgba(14,13,11,0)']}
-        style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 420 }}
-      />
-
-      <View style={{ paddingTop: insets.top + spacing.sm, paddingHorizontal: spacing.gutter, alignItems: 'flex-end' }}>
-        <Pressable onPress={finish} hitSlop={12} accessibilityRole="button" accessibilityLabel="Skip onboarding">
-          <Text variant="mono" colour="onSurfaceVariant" uppercase>
-            Skip
-          </Text>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingTop: insets.top + 6,
+          paddingHorizontal: spacing.gutter,
+        }}
+      >
+        <Text variant="label" colour="onSurfaceVariant" style={{ flex: 1 }}>{`${page + 1} of ${PAGES.length}`}</Text>
+        <Pressable onPress={finish} hitSlop={16} accessibilityRole="button" accessibilityLabel="Skip the intro">
+          <Text variant="label">Skip</Text>
         </Pressable>
       </View>
 
@@ -127,116 +126,86 @@ export default function Onboarding() {
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
-        onMomentumScrollEnd={(event) =>
-          setPage(Math.round(event.nativeEvent.contentOffset.x / width))
-        }
+        onMomentumScrollEnd={(event) => setPage(Math.round(event.nativeEvent.contentOffset.x / width))}
         style={{ flex: 1 }}
       >
-        {PAGES.map((item, index) => (
-          <MotionReveal
-            key={item.title}
-            active={index === page}
-            style={{ width, paddingHorizontal: spacing.lg, justifyContent: 'center' }}
-          >
-            <View
-              style={{
-                width: 72,
-                height: 72,
-                borderRadius: 36,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: colors.surfaceContainerLow,
-                borderWidth: 1,
-                borderColor: colors.surfaceContainerHighest,
-                marginBottom: spacing.lg,
-              }}
-            >
-              {item.icon ? (
-                <Ionicons name={item.icon} size={32} color={colors.primary} />
-              ) : (
-                <Image
-                  source={require('../assets/splash-icon.png')}
-                  style={{ width: 70, height: 70 }}
-                  contentFit="contain"
-                  accessible={false}
-                />
-              )}
-            </View>
-
-            <Text variant="displayXl" style={{ marginBottom: spacing.md }}>
-              {item.title}
-            </Text>
-            <Text variant="bodyLg" colour="onSurfaceVariant" style={{ maxWidth: 340 }}>
-              {item.body}
-            </Text>
-
-            {index === NOTIFICATIONS_PAGE ? (
-              notifChoice ? (
-                <Text
-                  variant="labelLg"
-                  colour={colors.primary}
-                  style={{ marginTop: spacing.xl }}
-                >
-                  {notifChoice === 'enabled'
-                    ? 'Notifications on. Change this any time in settings.'
-                    : 'Off for now. Turn these on any time in settings.'}
-                </Text>
-              ) : (
-                <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xl }}>
-                  <Button
-                    label="Enable notifications"
-                    loading={notifBusy}
-                    onPress={() => void enableNotifications()}
-                  />
-                  <Button label="Not now" variant="secondary" onPress={declineNotifications} />
-                </View>
-              )
-            ) : null}
-
-            {index === TITLE_LANGUAGE_PAGE ? (
-              <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xl }}>
-                {TITLE_LANGUAGE_OPTIONS.map(([value, label]) => (
-                  <Chip
-                    key={value}
-                    label={label}
-                    selected={titleLanguage === value}
-                    onPress={() => update({ titleLanguage: value })}
-                  />
-                ))}
+        {PAGES.map(({ art: Art, title, body }, index) => (
+          <ScrollView key={title} style={{ width }} showsVerticalScrollIndicator={false}>
+            <MotionReveal active={index === page}>
+              <View
+                style={{ height: 300 }}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              >
+                <Art width={width} active={index === page} />
               </View>
-            ) : null}
-          </MotionReveal>
+
+              <View style={{ paddingHorizontal: spacing.gutter, paddingTop: 10, paddingBottom: 24, gap: 12 }}>
+                <Text variant="display">{title}</Text>
+                <Text variant="body" colour="onSurfaceVariant">{body}</Text>
+
+                {index === NOTIFICATIONS_PAGE ? (
+                  notifChoice ? (
+                    <Text variant="row" style={{ paddingTop: 10 }}>
+                      {notifChoice === 'enabled'
+                        ? 'Alerts are on. Change this in settings.'
+                        : 'Alerts are off. Turn them on in settings.'}
+                    </Text>
+                  ) : (
+                    <View style={{ flexDirection: 'row', gap: 10, paddingTop: 10 }}>
+                      <Button
+                        label="Turn on alerts"
+                        variant="secondary"
+                        loading={notifBusy}
+                        onPress={() => void enableNotifications()}
+                        style={{ flex: 1 }}
+                      />
+                      <Button label="Not now" variant="secondary" onPress={declineNotifications} style={{ flex: 1 }} />
+                    </View>
+                  )
+                ) : null}
+
+                {index === TITLE_LANGUAGE_PAGE ? (
+                  <View style={{ gap: 8, paddingTop: 8 }} accessibilityRole="radiogroup">
+                    {TITLE_LANGUAGE_OPTIONS.map(([value, example, languageName]) => {
+                      const selected = titleLanguage === value;
+                      return (
+                        <Pressable
+                          key={value}
+                          onPress={() => update({ titleLanguage: value })}
+                          accessibilityRole="radio"
+                          accessibilityLabel={`${languageName}: ${example}`}
+                          accessibilityState={{ selected, checked: selected }}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 12,
+                            paddingHorizontal: 16,
+                            paddingVertical: 10,
+                            borderRadius: radii.lg,
+                            backgroundColor: selected ? colors.primary : colors.surfaceContainerLow,
+                          }}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text variant="row" colour={selected ? colors.onPrimary : colors.onSurface}>{example}</Text>
+                            <Text variant="small" colour={selected ? colors.onPrimary : colors.onSurfaceVariant}>
+                              {languageName}
+                            </Text>
+                          </View>
+                          {selected ? <Glyph name="check" size={20} color={colors.onPrimary} /> : null}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </View>
+            </MotionReveal>
+          </ScrollView>
         ))}
       </ScrollView>
 
-      <View
-        style={{
-          paddingHorizontal: spacing.lg,
-          paddingBottom: insets.bottom + spacing.lg,
-          gap: spacing.lg,
-        }}
-      >
-        <View style={{ flexDirection: 'row', gap: 6, justifyContent: 'center' }}>
-          {PAGES.map((item, index) => (
-            <View
-              key={item.title}
-              style={{
-                flex: 1,
-                maxWidth: 48,
-                height: 4,
-                borderRadius: 2,
-                backgroundColor: index <= page ? colors.onSurface : 'rgba(241,233,218,0.22)',
-              }}
-            />
-          ))}
-        </View>
-
-        <Button
-          label={page >= PAGES.length - 1 ? 'Start tracking' : 'Next'}
-          onPress={next}
-          fullWidth
-          large
-        />
+      <View style={{ paddingHorizontal: spacing.gutter, paddingBottom: Math.max(insets.bottom + 12, 34) }}>
+        <Button label={page >= PAGES.length - 1 ? 'Start tracking' : 'Next'} onPress={next} fullWidth />
       </View>
     </Screen>
   );

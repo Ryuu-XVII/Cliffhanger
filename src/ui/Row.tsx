@@ -1,12 +1,12 @@
-import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, View } from 'react-native';
 
-import { spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { Glyph, type GlyphName } from './Icon';
 import { Text } from './Text';
+import { Toggle } from './Toggle';
 
-/** A settings/navigation row. One implementation, used by every list screen. */
+/** "Menu row" in Figma. One implementation, used by every list screen. */
 export function Row({
   icon,
   label,
@@ -15,7 +15,7 @@ export function Row({
   destructive = false,
   trailing,
 }: {
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: GlyphName;
   label: string;
   hint?: string;
   onPress?: () => void;
@@ -23,6 +23,7 @@ export function Row({
   trailing?: React.ReactNode;
 }) {
   const { colors } = useTheme();
+  const tint = destructive ? colors.error : colors.onSurface;
 
   return (
     <Pressable
@@ -31,35 +32,62 @@ export function Row({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={hint}
-      style={{
+      style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
-        paddingVertical: spacing.md,
-        paddingHorizontal: spacing.md + 2,
-        backgroundColor: colors.surfaceContainerLow,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.surfaceContainerHighest,
-        // Row is used interchangeably for navigation and plain info display -
-        // without a visual cue, an info-only row (no onPress) sitting next to
-        // tappable ones in the same list reads as a broken link rather than
-        // as intentionally inert.
-        opacity: onPress ? 1 : 0.55,
-      }}
+        gap: 14,
+        minHeight: 64,
+        paddingVertical: 8,
+        opacity: pressed ? 0.7 : 1,
+      })}
     >
-      <Ionicons name={icon} size={20} color={destructive ? colors.error : colors.onSurfaceVariant} />
-
-      <View style={{ flex: 1, marginLeft: spacing.md }}>
-        <Text variant="titleMd" colour={destructive ? colors.error : colors.onSurface}>
-          {label}
-        </Text>
-        {hint ? (
-          <Text variant="labelSm" colour="onSurfaceVariant" numberOfLines={2}>
-            {hint}
-          </Text>
-        ) : null}
+      <Glyph name={icon} color={tint} />
+      <View style={{ flex: 1 }}>
+        <Text variant="row" colour={tint}>{label}</Text>
+        {hint ? <Text variant="small" colour="onSurfaceVariant" numberOfLines={2}>{hint}</Text> : null}
       </View>
-
-      {trailing ?? (onPress ? <Ionicons name="chevron-forward" size={18} color={colors.outline} /> : null)}
+      {/* No chevron on an info-only row, so it never reads as a dead link. */}
+      {trailing ?? (onPress ? <Glyph name="chevron" size={18} color={colors.onSurfaceVariant} /> : null)}
     </Pressable>
+  );
+}
+
+/** A label, an explanation and a switch. The whole row is the target. */
+export function ToggleRow({
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <Pressable
+      onPress={() => onChange(!value)}
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      accessibilityState={{ checked: value }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 6 }}
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="row">{label}</Text>
+        {hint ? <Text variant="small" colour="onSurfaceVariant">{hint}</Text> : null}
+      </View>
+      <Toggle value={value} />
+    </Pressable>
+  );
+}
+
+/** Label on the left, plain value on the right. */
+export function MetaRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 16 }}>
+      <Text variant="body" colour="onSurfaceVariant" style={{ flex: 1 }}>{label}</Text>
+      <Text variant="body" align="right" style={{ flexShrink: 1 }}>{value}</Text>
+    </View>
   );
 }

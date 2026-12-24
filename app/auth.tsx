@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -16,10 +15,10 @@ import {
 } from '@/data/auth';
 import { supabase, supabaseConfigured } from '@/data/supabase';
 import { toast } from '@/stores/toastStore';
-import { hairline, radii, spacing } from '@/theme/tokens';
+import { radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
-import { Input } from '@/ui/Input';
 import { Button } from '@/ui/Button';
+import { Field } from '@/ui/Field';
 import { Screen } from '@/ui/Screen';
 import { EmptyState } from '@/ui/States';
 import { Text } from '@/ui/Text';
@@ -30,7 +29,7 @@ import { Text } from '@/ui/Text';
  */
 export default function AuthScreen() {
   const router = useRouter();
-  const { colors } = useTheme();
+  const { isDay } = useTheme();
   const insets = useSafeAreaInsets();
 
   const [mode, setMode] = useState<'signIn' | 'signUp'>('signUp');
@@ -47,9 +46,8 @@ export default function AuthScreen() {
   if (!supabaseConfigured) {
     return (
       <Screen>
-        <View style={{ paddingTop: insets.top + spacing.xl }}>
+        <View style={{ paddingTop: insets.top }}>
           <EmptyState
-            icon="cloud-offline-outline"
             title="Accounts are not set up yet"
             message="Add your Supabase keys to .env and restart. Until then your library works fine on this device."
             actionLabel="Back"
@@ -115,43 +113,50 @@ export default function AuthScreen() {
       >
         <ScrollView
           contentContainerStyle={{
-            paddingTop: insets.top + spacing.xl,
-            paddingHorizontal: spacing.lg,
-            paddingBottom: insets.bottom + spacing.xl,
+            flexGrow: 1,
+            paddingTop: insets.top + 40,
+            paddingHorizontal: spacing.gutter,
+            paddingBottom: Math.max(insets.bottom + 16, 40),
           }}
           keyboardShouldPersistTaps="handled"
         >
-          <Text variant="displayXl">{mode === 'signUp' ? 'Create account' : 'Welcome back'}</Text>
-          <Text variant="bodyMd" colour="onSurfaceVariant" style={{ marginTop: spacing.sm }}>
-            {mode === 'signUp'
-              ? 'Everything you have logged so far comes with you.'
-              : 'Sign in to sync your library across devices.'}
-          </Text>
+          <View style={{ gap: 8 }}>
+            <Text variant="display">{mode === 'signUp' ? 'Create account' : 'Welcome back'}</Text>
+            <Text variant="body" colour="onSurfaceVariant">
+              {mode === 'signUp'
+                ? 'Everything you have logged so far comes with you.'
+                : 'Sign in to sync your library across devices.'}
+            </Text>
+          </View>
 
-          <View style={{ marginTop: spacing.xl, gap: spacing.md }}>
+          <View style={{ marginTop: 30, gap: 16 }}>
             {mode === 'signUp' ? (
               <Field
                 label="Name"
                 value={name}
-                onChange={setName}
+                onChangeText={setName}
                 autoComplete="name"
+                autoCorrect={false}
                 placeholder="What should we call you?"
               />
             ) : null}
-
             <Field
               label="Email"
               value={email}
-              onChange={setEmail}
+              onChangeText={setEmail}
               keyboardType="email-address"
+              autoCapitalize="none"
               autoComplete="email"
+              autoCorrect={false}
               placeholder="you@example.com"
             />
             <Field
               label="Password"
               value={password}
-              onChange={setPassword}
+              onChangeText={setPassword}
               secure
+              autoCapitalize="none"
+              autoCorrect={false}
               autoComplete={mode === 'signUp' ? 'new-password' : 'current-password'}
               placeholder="At least 8 characters"
             />
@@ -161,7 +166,7 @@ export default function AuthScreen() {
             label={mode === 'signUp' ? 'Create account' : 'Sign in'}
             fullWidth
             loading={busy === 'email'}
-            style={{ marginTop: spacing.lg }}
+            style={{ marginTop: 24 }}
             onPress={() =>
               void run('email', () =>
                 mode === 'signUp'
@@ -171,16 +176,13 @@ export default function AuthScreen() {
             }
           />
 
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.md }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 }}>
             <Pressable
               onPress={() => setMode(mode === 'signUp' ? 'signIn' : 'signUp')}
-              hitSlop={8}
+              hitSlop={12}
               accessibilityRole="button"
-              accessibilityLabel={mode === 'signUp' ? 'Switch to sign in' : 'Switch to create account'}
             >
-              <Text variant="labelLg" colour={colors.primary}>
-                {mode === 'signUp' ? 'I already have an account' : 'Create an account'}
-              </Text>
+              <Text variant="label">{mode === 'signUp' ? 'I already have an account' : 'Create an account'}</Text>
             </Pressable>
 
             {mode === 'signIn' ? (
@@ -196,27 +198,17 @@ export default function AuthScreen() {
                     .then(() => toast.success('Reset email sent'))
                     .catch((error) => toast.error(friendlyAuthError(error)));
                 }}
-                hitSlop={8}
+                hitSlop={12}
                 accessibilityRole="button"
                 accessibilityLabel="Reset password"
               >
-                <Text variant="labelLg" colour="onSurfaceVariant">
-                  Forgot password
-                </Text>
+                <Text variant="label" colour="onSurfaceVariant">Forgot password</Text>
               </Pressable>
             ) : null}
           </View>
 
           {isGoogleConfigured() || appleReady ? (
-            <View style={{ marginTop: spacing.xl, gap: spacing.md }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-                <View style={{ flex: 1, height: 1, backgroundColor: hairline }} />
-                <Text variant="mono" colour="onSurfaceVariant" uppercase>
-                  or
-                </Text>
-                <View style={{ flex: 1, height: 1, backgroundColor: hairline }} />
-              </View>
-
+            <View style={{ marginTop: 34, gap: 14 }}>
               {isGoogleConfigured() ? (
                 <Button
                   label="Continue with Google"
@@ -226,103 +218,34 @@ export default function AuthScreen() {
                   onPress={() => void run('google', signInWithGoogle)}
                 />
               ) : null}
-
               {appleReady ? (
                 <AppleAuthentication.AppleAuthenticationButton
                   buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-                  buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
-                  cornerRadius={radii.DEFAULT}
-                  style={{ height: 48 }}
+                  buttonStyle={
+                    isDay
+                      ? AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
+                      : AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
+                  }
+                  cornerRadius={radii.lg}
+                  style={{ height: 54 }}
                   onPress={() => void run('apple', signInWithApple)}
                 />
               ) : null}
             </View>
           ) : null}
 
+          <View style={{ flex: 1, minHeight: 32 }} />
           <Pressable
             onPress={() => router.back()}
-            hitSlop={8}
+            hitSlop={12}
             accessibilityRole="button"
-            accessibilityLabel="Continue without an account"
-            style={{ marginTop: spacing.xl, alignSelf: 'center' }}
+            style={{ alignSelf: 'center' }}
           >
-            <Text variant="mono" colour="onSurfaceVariant" uppercase>
-              Keep using it as a guest
-            </Text>
+            <Text variant="label" colour="onSurfaceVariant">Keep using it as a guest</Text>
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
     </Screen>
-  );
-}
-
-function Field({
-  label,
-  value,
-  onChange,
-  placeholder,
-  secure = false,
-  keyboardType,
-  autoComplete,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  placeholder?: string;
-  secure?: boolean;
-  keyboardType?: 'email-address' | 'default';
-  autoComplete?: 'email' | 'name' | 'new-password' | 'current-password';
-}) {
-  const { colors } = useTheme();
-  const [revealed, setRevealed] = useState(false);
-
-  return (
-    <View>
-      <Text variant="mono" colour="onSurfaceVariant" uppercase style={{ marginBottom: spacing.xs }}>
-        {label}
-      </Text>
-      <View style={{ justifyContent: 'center' }}>
-        <Input
-          value={value}
-          onChangeText={onChange}
-          placeholder={placeholder}
-          placeholderTextColor={colors.outline}
-          secureTextEntry={secure && !revealed}
-          keyboardType={keyboardType ?? 'default'}
-          autoCapitalize={keyboardType === 'email-address' ? 'none' : 'sentences'}
-          autoComplete={autoComplete}
-          autoCorrect={false}
-          accessibilityLabel={label}
-          style={{
-            // minHeight, not height: at the largest OS font size a line of body
-            // text is taller than this box, and a fixed height clips it.
-            minHeight: 52,
-            paddingVertical: spacing.xs,
-            paddingHorizontal: spacing.md,
-            paddingRight: secure ? spacing.xl + spacing.md : spacing.md,
-            borderRadius: radii.DEFAULT,
-            backgroundColor: colors.surfaceContainerLow,
-            borderWidth: 1,
-            borderColor: hairline,
-          }}
-        />
-        {secure ? (
-          <Pressable
-            onPress={() => setRevealed((previous) => !previous)}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
-            style={{ position: 'absolute', right: spacing.md }}
-          >
-            <Ionicons
-              name={revealed ? 'eye-off-outline' : 'eye-outline'}
-              size={20}
-              color={colors.onSurfaceVariant}
-            />
-          </Pressable>
-        ) : null}
-      </View>
-    </View>
   );
 }
 

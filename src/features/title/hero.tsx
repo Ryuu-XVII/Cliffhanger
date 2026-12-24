@@ -97,7 +97,7 @@ export function HeroCover({
   anilistId,
   uri,
   target,
-  radius = radii.md,
+  radius = radii.lg,
   accessibilityLabel,
 }: HeroCoverProps) {
   const origin = useHeroStore((state) => state.origin);

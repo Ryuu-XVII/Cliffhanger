@@ -78,7 +78,8 @@ export function computeStats(entries: LibraryEntry[]): LibraryStats {
     if (entry.score !== null) {
       scoreSum += entry.score;
       scoredCount += 1;
-      const bucket = Math.min(9, Math.max(0, Math.floor(entry.score / 10)));
+      // A 9 out of 10 is stored as 90 and belongs in the ninth column, not the tenth.
+      const bucket = Math.min(9, Math.max(0, Math.ceil(entry.score / 10) - 1));
       histogram[bucket] = (histogram[bucket] ?? 0) + 1;
     }
 
@@ -123,4 +124,17 @@ export function computeStats(entries: LibraryEntry[]): LibraryStats {
     mostRewatched,
     rewatchTotal,
   };
+}
+
+/** Titles completed in each month of a year, January first. */
+export function completionsByMonth(entries: LibraryEntry[], year: number): number[] {
+  const months = new Array<number>(12).fill(0);
+  for (const entry of entries) {
+    if (entry.status !== 'COMPLETED' || entry.completedAt === null) continue;
+    const date = new Date(entry.completedAt);
+    if (date.getFullYear() !== year) continue;
+    const month = date.getMonth();
+    months[month] = (months[month] ?? 0) + 1;
+  }
+  return months;
 }

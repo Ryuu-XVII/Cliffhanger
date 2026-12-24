@@ -43,6 +43,11 @@ export interface StreamingOption {
   icon: string | null;
 }
 
+/** Links come from third-party APIs. Only plain web pages may be opened. */
+function isWebUrl(url: string): boolean {
+  return /^https?:\/\/[^\s/?#@\\]+(?:[/?#]|$)/i.test(url);
+}
+
 export function streamingOptions(
   links: AniListExternalLink[] | null | undefined,
   region: string,
@@ -54,7 +59,7 @@ export function streamingOptions(
 
   for (const link of links) {
     if (link.type !== 'STREAMING') continue;
-    if (!link.url || !link.site) continue;
+    if (!link.url || !link.site || !isWebUrl(link.url)) continue;
 
     const key = link.site.trim().toLowerCase();
     const known = OFFICIAL_SITES[key];
@@ -101,7 +106,7 @@ function sortForRegion(options: StreamingOption[], region: string): StreamingOpt
 export function infoLinks(links: AniListExternalLink[] | null | undefined): StreamingOption[] {
   if (!links) return [];
   return links
-    .filter((link) => link.type === 'INFO' && link.url && link.site)
+    .filter((link) => link.type === 'INFO' && link.url && link.site && isWebUrl(link.url))
     .slice(0, 6)
     .map((link) => ({
       id: link.id,
@@ -143,7 +148,7 @@ export function mergeStreamingSources(
     const known =
       OFFICIAL_SITES[stream.platform.trim().toLowerCase()] ??
       OFFICIAL_SITES[stream.name.trim().toLowerCase()];
-    if (!known) continue;
+    if (!known || !isWebUrl(stream.url)) continue;
     if (seen.has(known.label.toLowerCase())) continue;
 
     seen.add(known.label.toLowerCase());

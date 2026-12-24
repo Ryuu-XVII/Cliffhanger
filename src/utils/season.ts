@@ -44,3 +44,13 @@ export function previousSeason(ref: SeasonRef): SeasonRef {
 export function seasonLabel(ref: SeasonRef): string {
   return `${SEASON_LABELS[ref.season]} ${ref.year}`;
 }
+
+/** Month each season's first broadcasts land in, a month after the season turns. */
+const BROADCAST_MONTH: Record<AniListSeason, number> = { WINTER: 0, SPRING: 3, SUMMER: 6, FALL: 9 };
+
+/** Whole days until a season's broadcasts begin; 0 once they have. */
+export function daysUntilSeason(ref: SeasonRef, now: Date): number {
+  const start = Date.UTC(ref.year, BROADCAST_MONTH[ref.season], 1);
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.max(0, Math.round((start - today) / 86_400_000));
+}

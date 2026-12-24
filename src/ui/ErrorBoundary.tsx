@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import type { ErrorBoundaryProps } from 'expo-router';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -83,16 +82,11 @@ export function ScreenErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 function ErrorFallback({ error, retry }: { error: Error; retry: () => void }) {
   return (
     <View style={{ flex: 1, backgroundColor: palette.background, justifyContent: 'center', padding: spacing.gutter }}>
-      <View style={{ alignItems: 'center', marginBottom: spacing.xl }}>
-        <Ionicons name="warning-outline" size={44} color={palette.primary} />
-      </View>
-
       <Text
         style={{
           color: palette.onSurface,
           fontSize: 24,
           fontWeight: '700',
-          textAlign: 'center',
           marginBottom: spacing.sm,
         }}
       >
@@ -104,7 +98,6 @@ function ErrorFallback({ error, retry }: { error: Error; retry: () => void }) {
           color: palette.onSurfaceVariant,
           fontSize: 15,
           lineHeight: 22,
-          textAlign: 'center',
           marginBottom: spacing.xl,
         }}
       >
@@ -134,7 +127,7 @@ function ErrorFallback({ error, retry }: { error: Error; retry: () => void }) {
         accessibilityLabel="Try again"
         style={{
           height: 52,
-          borderRadius: radii.full,
+          borderRadius: radii.lg,
           backgroundColor: palette.primary,
           alignItems: 'center',
           justifyContent: 'center',

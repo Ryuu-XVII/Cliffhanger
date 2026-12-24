@@ -1,11 +1,11 @@
 import Constants from 'expo-constants';
-import { Image } from 'expo-image';
 import { Platform, ScrollView, View } from 'react-native';
 
-import { radii, spacing } from '@/theme/tokens';
-import { useTheme } from '@/theme/ThemeProvider';
+import { spacing } from '@/theme/tokens';
 import { ScreenHeader } from '@/ui/Header';
+import { Ledge } from '@/ui/Ledge';
 import { Screen } from '@/ui/Screen';
+import { Section } from '@/ui/Section';
 import { Text } from '@/ui/Text';
 
 /**
@@ -14,7 +14,6 @@ import { Text } from '@/ui/Text';
  * facts worth asking for when diagnosing an issue after the fact.
  */
 export default function AboutScreen() {
-  const { colors } = useTheme();
   const version = Constants.expoConfig?.version ?? '-';
   const buildNumber =
     Platform.OS === 'android'
@@ -25,41 +24,24 @@ export default function AboutScreen() {
     <Screen>
       <ScreenHeader title="About" showBack />
 
-      <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingBottom: spacing.xl * 2 }}>
-        <View
-          style={{
-            padding: spacing.lg,
-            borderRadius: radii.lg,
-            backgroundColor: colors.surfaceContainerLow,
-            borderWidth: 1,
-            borderColor: colors.surfaceContainerHighest,
-            alignItems: 'center',
-          }}
-        >
-          <Image
-            source={require('../../assets/brand-logo.png')}
-            style={{ width: '100%', maxWidth: 300, aspectRatio: 940 / 232 }}
-            contentFit="contain"
-            accessible
-            accessibilityLabel="Cliffhanger"
-          />
-          <Text variant="labelSm" colour="onSurfaceVariant" style={{ marginTop: spacing.xs }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
+        <View style={{ paddingHorizontal: spacing.gutter, paddingTop: 20, gap: 10 }}>
+          <Ledge progress={4} total={7} width={170} height={30} />
+          <Text variant="display">Cliffhanger</Text>
+          <Text variant="small" colour="onSurfaceVariant">
             {`Version ${version}${buildNumber ? ` (${buildNumber})` : ''}`}
           </Text>
+          <Text variant="body">
+            A personal anime and manga tracker built on AniList’s catalogue. No ads, no analytics, no
+            account needed.
+          </Text>
         </View>
-
-        <Text variant="bodyMd" style={{ marginTop: spacing.xl, lineHeight: 22 }}>
-          A personal anime and manga tracker, built on AniList's catalogue. No ads, no analytics,
-          no accounts required.
-        </Text>
-
-        <Text variant="mono" colour="onSurfaceVariant" uppercase style={{ marginTop: spacing.xl, marginBottom: spacing.sm }}>
-          Credits
-        </Text>
-        <Text variant="bodyMd" style={{ lineHeight: 22 }}>
-          Title metadata and artwork from AniList. Supplementary scores and airing times from
-          Jikan and AnimeSchedule.
-        </Text>
+        <Section title="Credits">
+          <Text variant="body">
+            Titles and artwork come from AniList. Extra scores and airing times come from Jikan and
+            AnimeSchedule.
+          </Text>
+        </Section>
       </ScrollView>
     </Screen>
   );

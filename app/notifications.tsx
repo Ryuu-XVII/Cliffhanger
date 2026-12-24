@@ -25,46 +25,63 @@ export default function NotificationInboxScreen() {
   return (
     <Screen>
       <ScreenHeader title="Notifications" showBack />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.gutter, gap: spacing.md, paddingBottom: spacing.xl }}>
-        <View style={{ flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' }}>
-          <Button label="Today’s picks" onPress={() => router.push('/recommendations')} />
-          <Button label="Settings" variant="secondary" onPress={() => router.push('/settings/notifications')} />
+      <ScrollView contentContainerStyle={{ paddingBottom: 32 }} showsVerticalScrollIndicator={false}>
+        <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: spacing.gutter }}>
+          <Button label="Today’s picks" onPress={() => router.push('/recommendations')} style={{ flex: 1 }} />
+          <Button
+            label="Settings"
+            variant="secondary"
+            onPress={() => router.push('/settings/notifications')}
+            style={{ flex: 1 }}
+          />
         </View>
-        {items.map((item) => {
-          const dateLabel = item.kind === 'daily' && item.day === today ? 'Today'
-            : new Date(item.kind === 'daily' ? item.day + 'T12:00:00' : item.time)
-                .toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-          return (
-            <Pressable
-              key={item.id}
-              accessibilityRole="button"
-              accessibilityLabel={`${item.read ? '' : 'Unread. '}${item.title}. ${dateLabel}. ${item.body}`}
-              onPress={() => {
-                void markRead(item);
-                if (item.kind === 'daily') router.push({ pathname: '/recommendations', params: { day: item.day } });
-                else router.push({ pathname: '/title/[id]', params: { id: String(item.anilistId) } });
-              }}
-              style={({ pressed }) => ({
-                padding: spacing.md, gap: spacing.xs, borderRadius: radii.lg, opacity: pressed ? 0.75 : 1,
-                backgroundColor: item.read ? colors.surfaceContainerLow : colors.surfaceContainerHigh,
-              })}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-                {!item.read ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary }} /> : null}
-                <Text variant="labelSm" colour="onSurfaceVariant">
-                  {dateLabel}
-                </Text>
-              </View>
-              <Text variant="headlineSm">{item.title}</Text>
-              <Text variant="bodyMd" colour="onSurfaceVariant">{item.body}</Text>
-            </Pressable>
-          );
-        })}
-        {query.isError ? <ErrorState error={query.error} onRetry={() => void refetch()} /> : null}
+        <View style={{ paddingHorizontal: spacing.gutter, paddingTop: 24, gap: 10 }}>
+          {items.map((item) => {
+            const date = new Date(item.kind === 'daily' ? `${item.day}T12:00:00` : item.time);
+            const isToday = item.kind === 'daily'
+              ? item.day === today
+              : date.toDateString() === new Date().toDateString();
+            const dateLabel = isToday
+              ? 'Today'
+              : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${item.read ? '' : 'Unread. '}${item.title}. ${dateLabel}. ${item.body}`}
+                onPress={() => {
+                  void markRead(item);
+                  if (item.kind === 'daily') router.push({ pathname: '/recommendations', params: { day: item.day } });
+                  else router.push({ pathname: '/title/[id]', params: { id: String(item.anilistId) } });
+                }}
+                style={({ pressed }) => ({
+                  gap: 3,
+                  paddingHorizontal: 16,
+                  paddingVertical: 14,
+                  borderRadius: radii.lg,
+                  opacity: pressed ? 0.75 : 1,
+                  // Unread alerts sit on a panel; read ones settle into the page.
+                  backgroundColor: item.read ? 'transparent' : colors.surfaceContainerLow,
+                })}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text variant="row" numberOfLines={2} style={{ flex: 1 }}>{item.title}</Text>
+                  <Text variant="small" colour="onSurfaceVariant">{dateLabel}</Text>
+                </View>
+                <Text variant="small" colour="onSurfaceVariant">{item.body}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {query.isError ? <ErrorState error={query.error} onRetry={() => void refetch()} compact /> : null}
         {!items.length && !query.isError && !query.isLoading ? (
-          <EmptyState icon="notifications-outline" title="You’re all caught up" message="Daily picks and episode alerts appear here." />
+          <EmptyState title="You’re all caught up" message="Episode alerts and daily picks appear here." compact />
         ) : null}
       </ScrollView>
     </Screen>
   );
 }
+
+/* A render error here is contained to this screen: the navigator and every
+   other route stay mounted, so backing out still works. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/ui/ErrorBoundary';

@@ -68,6 +68,9 @@ interface LibraryState {
    * Deliberately does not stamp `updatedAt` or queue a sync: this is cache
    * data, not a user edit, and treating it as one would make merely opening a
    * screen fight the last-write-wins rule on every other device.
+   *
+   * The exception is progress the new episode count proves wrong. That is
+   * corrected and saved like any other edit, see `settleProgress`.
    */
   refreshSnapshot: (anilistId: number, patch: Partial<EntrySnapshot>) => void;
   /** Queues every local entry and list for upload - used on guest sign-in. */
@@ -76,6 +79,11 @@ interface LibraryState {
   setStatus: (anilistId: number, status: ListStatus) => void;
   setProgress: (anilistId: number, progress: number) => ProgressOutcome;
   increment: (anilistId: number, delta?: number) => ProgressOutcome;
+  /**
+   * Marks the whole series watched in one go. A title with nothing logged was
+   * seen some other time, so it gets no finish date rather than a false "today".
+   */
+  finish: (anilistId: number) => ProgressOutcome;
   setScore: (anilistId: number, score: number | null) => void;
 
   createList: (name: string) => CustomList;
@@ -248,6 +256,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
         malId: media.idMal ?? null,
         mediaType: type,
         status,
+        // Filing something as completed means all of it was watched.
+        progress: status === 'COMPLETED' ? (totalUnits({ ...base, mediaType: type }) ?? 0) : 0,
         startedAt: ACTIVE_STATUSES.has(status) ? Date.now() : null,
       };
       return commit(entry);
@@ -304,6 +314,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       // Cheap equality guard: this runs on every detail render and on every
       // airing refresh, and a no-op write would churn storage and re-render
       // the library for nothing.
+      const settled = settleProgress(entry, snapshot);
+      if (settled) {
+        commit(settled);
+        return;
+      }
       if (JSON.stringify(entry.snapshot) === JSON.stringify(snapshot)) return;
 
       const entries = { ...get().entries, [key]: { ...entry, snapshot } };
@@ -331,7 +346,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       const total = totalUnits(entry);
 
       if (status === 'COMPLETED') {
-        next.completedAt = entry.completedAt ?? Date.now();
+        // Nothing logged means it was seen some other time; see `finish`.
+        next.completedAt = entry.completedAt ?? (entry.progress > 0 ? Date.now() : null);
         if (total) next.progress = total;
       }
       if (status === 'WATCHING' && !entry.startedAt) next.startedAt = Date.now();
@@ -347,6 +363,23 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
 
     increment: (anilistId, delta = 1) =>
       applyProgress(anilistId, (current) => current + delta),
+
+    finish: (anilistId) => {
+      const entry = get().entries[String(anilistId)];
+      if (!entry) return NO_OP;
+      const total = totalUnits(entry);
+      if (total !== null && total > 0 && entry.progress < total) {
+        return applyProgress(anilistId, () => total, entry.progress > 0);
+      }
+      // No known length, or every episode is in but the status never moved.
+      if (entry.status === 'COMPLETED') return NO_OP;
+      const updated = commit({
+        ...entry,
+        status: 'COMPLETED',
+        completedAt: entry.progress > 0 ? Date.now() : entry.completedAt,
+      });
+      return { entry: updated, previous: entry, completed: true, rewatchCompleted: false };
+    },
 
     setScore: (anilistId, score) => {
       const entry = get().entries[String(anilistId)];
@@ -428,6 +461,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
   function applyProgress(
     anilistId: number,
     next: (current: number) => number,
+    /** False when the watching happened at some unknown earlier time. */
+    dated = true,
   ): ProgressOutcome {
     const entry = get().entries[String(anilistId)];
     if (!entry) return NO_OP;
@@ -442,7 +477,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     }
 
     const updated: LibraryEntry = { ...entry, progress: clamped };
-    if (!updated.startedAt && clamped > 0) updated.startedAt = Date.now();
+    if (dated && !updated.startedAt && clamped > 0) updated.startedAt = Date.now();
 
     let completed = false;
     let rewatchCompleted = false;
@@ -454,7 +489,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
         updated.rewatches = entry.rewatches + 1;
       }
       updated.status = 'COMPLETED';
-      updated.completedAt = Date.now();
+      if (dated) updated.completedAt = Date.now();
     } else if (!isActiveEntry(entry) && clamped > 0 && clamped < (total ?? Infinity)) {
       // Logging an episode on a planned or dropped title resumes it.
       updated.status = entry.status === 'COMPLETED' ? 'REWATCHING' : 'WATCHING';
@@ -464,6 +499,29 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     return { entry: commit(updated), previous, completed, rewatchCompleted };
   }
 });
+
+/**
+ * AniList often leaves the episode count blank until a show ends, and nothing
+ * can cap progress until it is known. Once it is, a count past the end comes
+ * back to the last episode, and a series already logged to the end completes
+ * as it would have on the final tap. Null when nothing needs correcting.
+ *
+ * Anime only: chapter counts vary by edition, so being past AniList's is normal.
+ */
+function settleProgress(entry: LibraryEntry, snapshot: EntrySnapshot): LibraryEntry | null {
+  const total = snapshot.totalEpisodes;
+  if (entry.mediaType === 'MANGA' || !total || entry.progress < total) return null;
+  const learned = entry.snapshot.totalEpisodes === null;
+  if (entry.progress === total && !(learned && isActiveEntry(entry))) return null;
+
+  const settled: LibraryEntry = { ...entry, snapshot, progress: total };
+  if (isActiveEntry(entry)) {
+    if (entry.status === 'REWATCHING') settled.rewatches = entry.rewatches + 1;
+    settled.status = 'COMPLETED';
+    settled.completedAt = Date.now();
+  }
+  return settled;
+}
 
 /** Episodes for anime, chapters for manga (F-25). */
 export function totalUnits(entry: LibraryEntry): number | null {

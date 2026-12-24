@@ -1,16 +1,10 @@
 import NetInfo from '@react-native-community/netinfo';
+import { DelaGothicOne_400Regular } from '@expo-google-fonts/dela-gothic-one';
 import {
-  Fraunces_400Regular,
-  Fraunces_400Regular_Italic,
-  Fraunces_600SemiBold,
-} from '@expo-google-fonts/fraunces';
-import {
-  Geist_400Regular,
-  Geist_500Medium,
-  Geist_600SemiBold,
-  Geist_700Bold,
-} from '@expo-google-fonts/geist';
-import { GeistMono_400Regular, GeistMono_500Medium } from '@expo-google-fonts/geist-mono';
+  ZenKakuGothicNew_500Medium,
+  ZenKakuGothicNew_700Bold,
+  ZenKakuGothicNew_900Black,
+} from '@expo-google-fonts/zen-kaku-gothic-new';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
@@ -25,6 +19,10 @@ import { ApiError } from '@/api/errors';
 import { setOnline } from '@/api/http';
 import { cacheEvictExpired } from '@/api/cache';
 import { initAuthLinking } from '@/data/authLinking';
+import { BurstHost } from '@/fx/burst';
+import { LaunchCurtain } from '@/fx/LaunchCurtain';
+import { DepthStage } from '@/fx/sheetDepth';
+import { ThemeRevealRoot } from '@/fx/themeReveal';
 import { QuickAddSheet } from '@/features/catalogue/quickAdd';
 import { CelebrationHost } from '@/features/progress/CelebrationHost';
 import { syncAiringInboxReads } from '@/features/notifications/inboxStorage';
@@ -39,7 +37,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useReducedMotion } from '@/motion/useReducedMotion';
-import { ThemeProvider } from '@/theme/ThemeProvider';
+import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 import { palette } from '@/theme/tokens';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { Toaster } from '@/ui/Toaster';
@@ -102,21 +100,15 @@ const queryClient = new QueryClient({
 });
 
 export default function RootLayout() {
-  const reducedMotion = useReducedMotion();
   const initialise = useAuthStore((state) => state.initialise);
   const sync = useLibraryStore((state) => state.sync);
   const wasOffline = useRef(false);
 
   const [fontsLoaded, fontError] = useFonts({
-    Fraunces_400Regular,
-    Fraunces_400Regular_Italic,
-    Fraunces_600SemiBold,
-    Geist_400Regular,
-    Geist_500Medium,
-    Geist_600SemiBold,
-    Geist_700Bold,
-    GeistMono_400Regular,
-    GeistMono_500Medium,
+    DelaGothicOne_400Regular,
+    ZenKakuGothicNew_500Medium,
+    ZenKakuGothicNew_700Bold,
+    ZenKakuGothicNew_900Black,
   });
 
   useEffect(() => {
@@ -208,52 +200,68 @@ export default function RootLayout() {
         <SafeAreaProvider>
           <QueryClientProvider client={queryClient}>
             <ThemeProvider>
-              <StatusBar style="light" />
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                  animation: reducedMotion ? 'none' : DEFAULT_STACK_ANIMATION,
-                  freezeOnBlur: true,
-                  contentStyle: { backgroundColor: palette.background },
-                }}
-              >
-                <Stack.Screen name="index" options={{ animation: 'none' }} />
-                <Stack.Screen name="onboarding" options={{ animation: reducedMotion ? 'none' : 'fade' }} />
-                <Stack.Screen name="(tabs)" options={{ animation: reducedMotion ? 'none' : 'fade' }} />
-                {/* Native screen progress events recurse through Reanimated while
-                    the detail screen mounts on Android/Fabric. */}
-                <Stack.Screen name="title/[id]" options={{ animation: 'none' }} />
-                <Stack.Screen
-                  name="entry/[id]"
-                  options={{
-                    presentation: MODAL_PRESENTATION,
-                    // Both from-bottom variants still move the Android Window
-                    // physically, same failure mode as slide_from_right above -
-                    // plain fade on Android, the nicer slide-up kept for iOS.
-                    animation: reducedMotion ? 'none' : Platform.OS === 'ios' ? 'slide_from_bottom' : 'fade',
-                  }}
-                />
-                <Stack.Screen
-                  name="search"
-                  options={{
-                    presentation: MODAL_PRESENTATION,
-                    animation: reducedMotion ? 'none' : Platform.OS === 'ios' ? 'fade_from_bottom' : 'fade',
-                  }}
-                />
-                <Stack.Screen name="season" />
-                <Stack.Screen name="stats" />
-                <Stack.Screen name="lists" />
-                <Stack.Screen name="auth" options={{ presentation: MODAL_PRESENTATION }} />
-              </Stack>
-
-              <Toaster />
-              <CelebrationHost />
-              {/* One instance for the whole app; cards only raise it. */}
-              <QuickAddSheet />
+              <ThemeRevealRoot>
+                <DepthStage>
+                  <Navigator />
+                </DepthStage>
+                <Toaster />
+                <CelebrationHost />
+                {/* One instance for the whole app; cards only raise it. */}
+                <QuickAddSheet />
+              </ThemeRevealRoot>
+              <BurstHost />
+              <LaunchCurtain />
             </ThemeProvider>
           </QueryClientProvider>
         </SafeAreaProvider>
       </ErrorBoundary>
     </GestureHandlerRootView>
+  );
+}
+
+/** Inside the theme, so the gap between two screens is the theme's own ground. */
+function Navigator() {
+  const reducedMotion = useReducedMotion();
+  const { colors, isDay } = useTheme();
+  return (
+    <>
+      <StatusBar style={isDay ? 'dark' : 'light'} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: reducedMotion ? 'none' : DEFAULT_STACK_ANIMATION,
+          freezeOnBlur: true,
+          contentStyle: { backgroundColor: colors.background },
+        }}
+      >
+        <Stack.Screen name="index" options={{ animation: 'none' }} />
+        <Stack.Screen name="onboarding" options={{ animation: reducedMotion ? 'none' : 'fade' }} />
+        <Stack.Screen name="(tabs)" options={{ animation: reducedMotion ? 'none' : 'fade' }} />
+        {/* Native screen progress events recurse through Reanimated while
+            the detail screen mounts on Android/Fabric. */}
+        <Stack.Screen name="title/[id]" options={{ animation: 'none' }} />
+        <Stack.Screen
+          name="entry/[id]"
+          options={{
+            presentation: MODAL_PRESENTATION,
+            // Both from-bottom variants still move the Android Window
+            // physically, same failure mode as slide_from_right above -
+            // plain fade on Android, the nicer slide-up kept for iOS.
+            animation: reducedMotion ? 'none' : Platform.OS === 'ios' ? 'slide_from_bottom' : 'fade',
+          }}
+        />
+        <Stack.Screen
+          name="search"
+          options={{
+            presentation: MODAL_PRESENTATION,
+            animation: reducedMotion ? 'none' : Platform.OS === 'ios' ? 'fade_from_bottom' : 'fade',
+          }}
+        />
+        <Stack.Screen name="season" />
+        <Stack.Screen name="stats" />
+        <Stack.Screen name="lists" />
+        <Stack.Screen name="auth" options={{ presentation: MODAL_PRESENTATION }} />
+      </Stack>
+    </>
   );
 }

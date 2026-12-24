@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { useAnimatedStyle, useDerivedValue, withTiming } from 'react-native-reanimated';
@@ -6,15 +5,11 @@ import Animated, { useAnimatedStyle, useDerivedValue, withTiming } from 'react-n
 import { MotionReveal, motionTiming, useReducedMotion } from '@/motion';
 import { radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { Glyph } from './Icon';
 import { Text } from './Text';
 
 /**
  * A disclosure section: one row that opens a block of controls.
- *
- * The point is progressive disclosure. A screen that lays every option out at
- * once reads as complicated even when each individual control is simple - the
- * search screen put fifteen filter sections on one scroll, so finding a title
- * by name meant scrolling past all of them.
  *
  * The body mounts and unmounts rather than animating its height. Animating
  * height from `useAnimatedStyle` forces a Yoga relayout every frame and has
@@ -23,8 +18,9 @@ import { Text } from './Text';
  */
 export interface CollapsibleProps {
   title: string;
-  /** Shown beside the title, e.g. how many filters are on. Hidden when zero. */
+  /** Shown on the right, e.g. how many filters are on. Hidden when zero. */
   badge?: number;
+  /** What is inside, shown while closed. */
   hint?: string;
   defaultOpen?: boolean;
   children: React.ReactNode;
@@ -42,7 +38,7 @@ export function Collapsible({ title, badge = 0, hint, defaultOpen = false, child
   const chevronStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
 
   return (
-    <View style={{ marginTop: spacing.md }}>
+    <View>
       <Pressable
         onPress={() => setOpen((previous) => !previous)}
         accessibilityRole="button"
@@ -52,53 +48,24 @@ export function Collapsible({ title, badge = 0, hint, defaultOpen = false, child
         style={{
           flexDirection: 'row',
           alignItems: 'center',
+          gap: 10,
           marginHorizontal: spacing.gutter,
-          paddingVertical: spacing.md,
-          paddingHorizontal: spacing.md,
-          borderRadius: radii.md,
+          padding: 16,
+          borderRadius: radii.lg,
           backgroundColor: colors.surfaceContainerLow,
         }}
       >
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text variant="row">{title}</Text>
+          {hint && !open ? <Text variant="small" colour="onSurfaceVariant">{hint}</Text> : null}
+        </View>
+        {badge > 0 ? <Text variant="row">{badge}</Text> : null}
         <Animated.View style={chevronStyle}>
-          <Ionicons name="chevron-forward" size={16} color={colors.onSurfaceVariant} />
+          <Glyph name="chevron" size={18} color={colors.onSurfaceVariant} />
         </Animated.View>
-
-        <Text variant="mono" uppercase style={{ marginLeft: spacing.sm }}>
-          {title}
-        </Text>
-
-        {badge > 0 ? (
-          <View
-            style={{
-              marginLeft: spacing.sm,
-              minWidth: 20,
-              paddingHorizontal: 6,
-              paddingVertical: 1,
-              borderRadius: radii.full,
-              backgroundColor: colors.primary,
-              alignItems: 'center',
-            }}
-          >
-            <Text variant="labelSm" colour={colors.onPrimary}>
-              {String(badge)}
-            </Text>
-          </View>
-        ) : null}
-
-        <View style={{ flex: 1 }} />
-
-        {hint && !open ? (
-          <Text variant="labelSm" colour="onSurfaceVariant" numberOfLines={1}>
-            {hint}
-          </Text>
-        ) : null}
       </Pressable>
 
-      {open ? (
-        <MotionReveal distance={4} style={{ marginTop: spacing.sm }}>
-          {children}
-        </MotionReveal>
-      ) : null}
+      {open ? <MotionReveal distance={4}>{children}</MotionReveal> : null}
     </View>
   );
 }

@@ -1,14 +1,15 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, View } from 'react-native';
 
 import { useLibraryStore } from '@/stores/libraryStore';
 import { shareExport } from '@/features/data/importExport';
 import { toast } from '@/stores/toastStore';
-import { hairline, radii, spacing } from '@/theme/tokens';
+import { spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
-import { Input } from '@/ui/Input';
 import { Button } from '@/ui/Button';
+import { Cover } from '@/ui/Cover';
+import { Field } from '@/ui/Field';
+import { Glyph, type GlyphName } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/Header';
 import { Screen } from '@/ui/Screen';
 import { EmptyState } from '@/ui/States';
@@ -20,7 +21,6 @@ import { Text } from '@/ui/Text';
  * custom lists.
  */
 export default function ListsScreen() {
-  const { colors } = useTheme();
   const lists = useLibraryStore((state) => state.lists);
   const entries = useLibraryStore((state) => state.entries);
   const createList = useLibraryStore((state) => state.createList);
@@ -30,9 +30,6 @@ export default function ListsScreen() {
   const [name, setName] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
-
-  const countFor = (listId: string): number =>
-    Object.values(entries).filter((entry) => entry.customListIds.includes(listId)).length;
 
   const create = () => {
     const trimmed = name.trim();
@@ -86,115 +83,65 @@ export default function ListsScreen() {
       <ScreenHeader title="Custom lists" showBack />
 
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl * 2 }} keyboardShouldPersistTaps="handled">
-        <View style={{ flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.gutter }}>
-          <Input
+        <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: spacing.gutter }}>
+          <Field
             value={name}
             onChangeText={setName}
             onSubmitEditing={create}
-            placeholder="Comfort rewatches"
-            placeholderTextColor={colors.outline}
+            placeholder="Name a new list"
             returnKeyType="done"
             accessibilityLabel="New list name"
-            style={{
-              flex: 1,
-              // minHeight, not height: at the largest OS font size a line of body
-              // text is taller than this box, and a fixed height clips it.
-              minHeight: 48,
-              paddingVertical: spacing.xs,
-              paddingHorizontal: spacing.md,
-              borderRadius: radii.DEFAULT,
-              backgroundColor: colors.surfaceContainerLow,
-              borderWidth: 1,
-              borderColor: hairline,
-            }}
+            style={{ flex: 1 }}
           />
-          <Button label="Add" onPress={create} />
+          <Button label="Add" onPress={create} disabled={name.trim().length === 0} />
         </View>
 
         {lists.length === 0 ? (
           <EmptyState
-            icon="bookmarks-outline"
             title="No custom lists"
-            message="Make one for the things the standard lists cannot express. Comfort rewatches. Movies with my brother."
+            message="Make one for anything the standard lists can’t say. Comfort rewatches. Films with my brother."
           />
         ) : (
-          <View style={{ marginTop: spacing.lg }}>
+          <View style={{ paddingHorizontal: spacing.gutter, paddingTop: 28, gap: 22 }}>
             {lists.map((list) => {
-              const count = countFor(list.id);
+              const members = Object.values(entries).filter((entry) => entry.customListIds.includes(list.id));
+              const save = () => {
+                if (draft.trim()) renameList(list.id, draft);
+                setEditing(null);
+              };
               return (
-                <View
-                  key={list.id}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    marginHorizontal: spacing.gutter,
-                    marginBottom: spacing.sm,
-                    padding: spacing.md,
-                    borderRadius: radii.lg,
-                    backgroundColor: colors.surfaceContainerLow,
-                    borderWidth: 1,
-                    borderColor: colors.surfaceContainerHighest,
-                  }}
-                >
+                <View key={list.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+                  <CoverStack uris={members.slice(0, 3).map((entry) => entry.snapshot.coverImage)} />
                   {editing === list.id ? (
-                    <Input
+                    <Field
                       value={draft}
                       onChangeText={setDraft}
                       autoFocus
-                      onBlur={() => {
-                        if (draft.trim()) renameList(list.id, draft);
-                        setEditing(null);
-                      }}
-                      onSubmitEditing={() => {
-                        if (draft.trim()) renameList(list.id, draft);
-                        setEditing(null);
-                      }}
+                      onBlur={save}
+                      onSubmitEditing={save}
                       accessibilityLabel={`Rename ${list.name}`}
-                      style={{
-                        flex: 1,
-                      }}
+                      style={{ flex: 1 }}
                     />
                   ) : (
-                    <View style={{ flex: 1 }}>
-                      <Text variant="bodyMd">{list.name}</Text>
-                      <Text variant="labelSm" colour="onSurfaceVariant">
-                        {`${count} ${count === 1 ? 'title' : 'titles'}`}
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text variant="row" numberOfLines={2}>{list.name}</Text>
+                      <Text variant="small" colour="onSurfaceVariant">
+                        {`${members.length} ${members.length === 1 ? 'title' : 'titles'}`}
                       </Text>
                     </View>
                   )}
-
-                  <Pressable
-                    onPress={() => void shareList(list.id, list.name)}
-                    hitSlop={10}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Share ${list.name}`}
-                    style={{ padding: spacing.sm }}
-                  >
-                    <Ionicons name="share-outline" size={18} color={colors.primary} />
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() => {
-                      setDraft(list.name);
-                      setEditing(list.id);
-                    }}
-                    hitSlop={10}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Rename ${list.name}`}
-                    style={{ padding: spacing.sm }}
-                  >
-                    <Ionicons name="pencil-outline" size={18} color={colors.onSurfaceVariant} />
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() => confirmDelete(list.id, list.name)}
-                    hitSlop={10}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Delete ${list.name}`}
-                    style={{ padding: spacing.sm }}
-                  >
-                    <Ionicons name="trash-outline" size={18} color={colors.error} />
-                  </Pressable>
+                  <View style={{ flexDirection: 'row', gap: 14 }}>
+                    <Action icon="share" label={`Share ${list.name}`} onPress={() => void shareList(list.id, list.name)} />
+                    <Action
+                      icon="edit"
+                      label={`Rename ${list.name}`}
+                      onPress={() => {
+                        setDraft(list.name);
+                        setEditing(list.id);
+                      }}
+                    />
+                    <Action icon="trash" label={`Delete ${list.name}`} destructive onPress={() => confirmDelete(list.id, list.name)} />
+                  </View>
                 </View>
               );
             })}
@@ -202,6 +149,53 @@ export default function ListsScreen() {
         )}
       </ScrollView>
     </Screen>
+  );
+}
+
+/** Three overlapping covers, so a list is recognised by what is in it. */
+function CoverStack({ uris }: { uris: Array<string | null> }) {
+  const { colors } = useTheme();
+  if (uris.length === 0) {
+    return <View style={{ width: 72, height: 60, borderRadius: 8, backgroundColor: colors.surfaceContainerLow }} />;
+  }
+  return (
+    <View style={{ width: 72, height: 60 }}>
+      {uris.map((uri, index) => (
+        <View
+          key={index}
+          style={{
+            position: 'absolute',
+            left: index * 15 - 2,
+            top: -2,
+            padding: 2,
+            borderRadius: 10,
+            backgroundColor: colors.background,
+          }}
+        >
+          <Cover uri={uri} width={42} height={60} radius={8} thumbnail />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function Action({ icon, label, onPress, destructive = false }: {
+  icon: GlyphName;
+  label: string;
+  onPress: () => void;
+  destructive?: boolean;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={{ top: 14, bottom: 14, left: 7, right: 7 }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+    >
+      <Glyph name={icon} size={20} color={destructive ? colors.error : colors.onSurfaceVariant} />
+    </Pressable>
   );
 }
 

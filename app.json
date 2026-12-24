@@ -2,17 +2,17 @@
   "expo": {
     "name": "Cliffhanger",
     "slug": "cliffhanger",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "cliffhanger",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#0E0D0B",
+    "backgroundColor": "#0E1C36",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0E0D0B"
+      "backgroundColor": "#0E1C36"
     },
     "ios": {
       "supportsTablet": true,
@@ -27,10 +27,10 @@
     },
     "android": {
       "package": "com.adnaan.cliffhanger",
-      "versionCode": 7,
+      "versionCode": 8,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "backgroundColor": "#0E0D0B",
+        "backgroundColor": "#0E1C36",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -39,6 +39,11 @@
       "permissions": [
         "RECEIVE_BOOT_COMPLETED",
         "POST_NOTIFICATIONS"
+      ],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
       ]
     },
     "web": {
@@ -49,6 +54,7 @@
       "./plugins/withReleaseSigning",
       "./plugins/withReleaseFirebase",
       "./plugins/withHighRefreshRate",
+      "./plugins/withoutDevToolsButton",
       "expo-router",
       "expo-font",
       "expo-localization",
@@ -59,14 +65,15 @@
       [
         "expo-notifications",
         {
-          "color": "#FF4A24"
+          "icon": "./assets/notification-icon.png",
+          "color": "#FFC91F"
         }
       ],
       [
         "expo-splash-screen",
         {
           "image": "./assets/splash-icon.png",
-          "backgroundColor": "#0E0D0B",
+          "backgroundColor": "#0E1C36",
           "imageWidth": 180
         }
       ],

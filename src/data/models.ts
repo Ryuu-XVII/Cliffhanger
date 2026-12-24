@@ -16,7 +16,7 @@ export type ListStatus = (typeof LIST_STATUSES)[number];
 
 export type TitleLanguage = 'romaji' | 'english' | 'native';
 export type ScoreFormat = 'POINT_10' | 'POINT_100' | 'POINT_5';
-export type ThemeId = 'obsidian' | 'oled';
+export type ThemeId = 'obsidian' | 'day' | 'oled';
 export type MediaType = 'ANIME' | 'MANGA';
 
 export interface TitleSet {
@@ -138,7 +138,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   reduceMotion: false,
   hapticsEnabled: true,
   streamingRegion: 'ZA',
-  libraryLayout: 'grid',
+  libraryLayout: 'list',
   showAdult: false,
 };
 

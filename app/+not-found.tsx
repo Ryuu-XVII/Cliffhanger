@@ -10,9 +10,8 @@ export default function NotFound() {
     <Screen>
       <ScreenHeader title="Lost" showBack />
       <EmptyState
-        icon="compass-outline"
-        title="That screen does not exist"
-        message="The link you followed points somewhere the app does not have."
+        title="This screen doesn’t exist"
+        message="The link points somewhere the app doesn’t have."
         actionLabel="Go home"
         onAction={() => router.replace('/(tabs)')}
       />

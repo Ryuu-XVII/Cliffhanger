@@ -10,7 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useReducedMotion } from '@/motion';
-import { radii, spacing } from '@/theme/tokens';
+import { aspect, radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
 /**
@@ -78,11 +78,11 @@ function PulsingSkeleton({ style }: { style: StyleProp<ViewStyle> }) {
   );
 }
 
-/** Matches the 2:3 library card so the swap from skeleton to art is seamless. */
+/** Matches the poster card so the swap from skeleton to art is seamless. */
 export function SkeletonCard({ width, animated = true }: { width: number; animated?: boolean }) {
   return (
     <View style={{ width }}>
-      <Skeleton width={width} height={width * 1.5} radius={radii.md} animated={animated} />
+      <Skeleton width={width} height={width / aspect.cover} radius={radii.art} animated={animated} />
       <Skeleton height={14} style={{ marginTop: spacing.sm }} animated={animated} />
       <Skeleton width={width * 0.6} height={12} style={{ marginTop: spacing.xs }} animated={animated} />
     </View>
@@ -92,11 +92,11 @@ export function SkeletonCard({ width, animated = true }: { width: number; animat
 export function SkeletonRow() {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm }}>
-      <Skeleton width={56} height={84} radius={radii.DEFAULT} />
+      <Skeleton width={60} height={84} radius={radii.md} />
       <View style={{ flex: 1, marginLeft: spacing.md }}>
         <Skeleton height={16} />
         <Skeleton width={'50%'} height={12} style={{ marginTop: spacing.sm }} />
-        <Skeleton height={4} style={{ marginTop: spacing.md }} />
+        <Skeleton height={14} style={{ marginTop: spacing.md }} />
       </View>
     </View>
   );

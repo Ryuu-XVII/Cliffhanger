@@ -69,6 +69,47 @@ export const EMPTY_FILTERS: SearchFilters = {
   studio: null,
 };
 
+/**
+ * The results screen can be opened by an outside link, so its filters are not
+ * trusted: a field of the wrong shape is ignored instead of crashing the screen.
+ */
+export function parseFilters(value: unknown): SearchFilters {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const list = (key: keyof SearchFilters, fallback: string[] = []) => {
+    const items = raw[key];
+    return Array.isArray(items) && items.every((item) => typeof item === 'string') ? (items as string[]) : fallback;
+  };
+  const number = (key: keyof SearchFilters) =>
+    typeof raw[key] === 'number' && Number.isFinite(raw[key]) ? (raw[key] as number) : null;
+  const studio = raw.studio as Partial<StudioRef> | null | undefined;
+  return {
+    type: raw.type === 'MANGA' ? 'MANGA' : 'ANIME',
+    formats: list('formats'),
+    statuses: list('statuses'),
+    genres: list('genres'),
+    excludedGenres: list('excludedGenres'),
+    tags: list('tags'),
+    excludedTags: list('excludedTags'),
+    minimumTagRank: number('minimumTagRank'),
+    sources: list('sources'),
+    countryOfOrigin: typeof raw.countryOfOrigin === 'string' ? raw.countryOfOrigin : null,
+    season: SEASONS.find((season) => season.value === raw.season)?.value ?? null,
+    yearFrom: number('yearFrom'),
+    yearTo: number('yearTo'),
+    minScore: number('minScore'),
+    minEpisodes: number('minEpisodes'),
+    maxEpisodes: number('maxEpisodes'),
+    maxDuration: number('maxDuration'),
+    libraryScope:
+      raw.libraryScope === 'in-library' || raw.libraryScope === 'not-in-library' ? raw.libraryScope : 'all',
+    sort: list('sort', DEFAULT_SORT),
+    studio:
+      studio && typeof studio === 'object' && Number.isInteger(studio.id) && typeof studio.name === 'string'
+        ? { id: studio.id as number, name: studio.name }
+        : null,
+  };
+}
+
 /* ------------------------------ option data ------------------------------ */
 
 export const ANIME_FORMATS = [
@@ -450,4 +491,64 @@ export function deleteSavedSearch(id: string): SavedSearch[] {
   const next = listSavedSearches().filter((entry) => entry.id !== id);
   writeJson(SAVED_KEY, next);
   return next;
+}
+
+/* ------------------------------ filter groups ------------------------------ */
+
+/** The rows on the search screen. Each opens its own sheet of options. */
+export type FilterGroup =
+  | 'genres' | 'themes' | 'format' | 'status' | 'date' | 'score'
+  | 'length' | 'origin' | 'studio' | 'library' | 'sort';
+
+/** What each group's Reset puts back. */
+export const GROUP_DEFAULTS: Record<FilterGroup, Partial<SearchFilters>> = {
+  genres: { genres: [], excludedGenres: [] },
+  themes: { tags: [], excludedTags: [], minimumTagRank: null },
+  format: { formats: [] },
+  status: { statuses: [] },
+  date: { season: null, yearFrom: null, yearTo: null },
+  score: { minScore: null },
+  length: { minEpisodes: null, maxEpisodes: null, maxDuration: null },
+  origin: { sources: [], countryOfOrigin: null },
+  studio: { studio: null },
+  library: { libraryScope: 'all' },
+  sort: { sort: DEFAULT_SORT },
+};
+
+/** What a group is set to, in a few words, or null when it is not narrowing anything. */
+export function summariseGroup(filters: SearchFilters, group: FilterGroup): string | null {
+  const labels = (list: { value: string; label: string }[], values: string[]) =>
+    values.map((value) => list.find((option) => option.value === value)?.label ?? value);
+  const join = (parts: Array<string | null>) => parts.filter(Boolean).join(', ') || null;
+  const without = (values: string[]) => values.map((value) => `not ${value}`);
+
+  switch (group) {
+    case 'genres': return join([...filters.genres, ...without(filters.excludedGenres)]);
+    case 'themes': return join([...filters.tags, ...without(filters.excludedTags)]);
+    case 'format': return join(labels(filters.type === 'MANGA' ? MANGA_FORMATS : ANIME_FORMATS, filters.formats));
+    case 'status': return join(labels(STATUSES, filters.statuses));
+    case 'date':
+      return join([
+        SEASONS.find((season) => season.value === filters.season)?.label ?? null,
+        filters.yearFrom || filters.yearTo ? yearLabel(filters.yearFrom, filters.yearTo) : null,
+      ]);
+    case 'score': return filters.minScore ? `${filters.minScore}+` : null;
+    case 'length':
+      return join([
+        filters.minEpisodes || filters.maxEpisodes
+          ? unitRangeLabel(filters.minEpisodes, filters.maxEpisodes, filters.type === 'MANGA' ? ' chapters' : ' episodes')
+          : null,
+        filters.maxDuration ? `under ${filters.maxDuration} min` : null,
+      ]);
+    case 'origin':
+      return join([
+        ...labels(SOURCES, filters.sources),
+        ...(filters.countryOfOrigin ? labels(COUNTRIES, [filters.countryOfOrigin]) : []),
+      ]);
+    case 'studio': return filters.studio?.name ?? null;
+    case 'library':
+      if (filters.libraryScope === 'all') return null;
+      return filters.libraryScope === 'in-library' ? 'In my library' : 'Not in my library';
+    case 'sort': return SORTS.find((option) => sortMatches(filters.sort, option))?.label ?? null;
+  }
 }

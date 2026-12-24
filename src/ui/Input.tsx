@@ -23,7 +23,7 @@ export interface InputProps extends TextInputProps {
 }
 
 export const Input = forwardRef<TextInput, InputProps>(function Input(
-  { variant = 'bodyMd', style, ...rest },
+  { variant = 'body', style, ...rest },
   ref,
 ) {
   const theme = useTheme();

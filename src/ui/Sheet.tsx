@@ -1,16 +1,19 @@
-import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
+  useAnimatedReaction,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { sheetDepth } from '@/fx/sheetDepth';
 import { motionTiming, timing, useReducedMotion } from '@/motion';
-import { hairline, radii, spacing } from '@/theme/tokens';
+import { radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Text } from './Text';
 
@@ -30,23 +33,31 @@ export interface SheetProps {
   visible: boolean;
   onClose: () => void;
   title?: string;
+  /** Pinned under the title, above what scrolls: a search box, say. */
+  header?: React.ReactNode;
+  /** Pinned at the bottom. */
+  footer?: React.ReactNode | ((close: () => void) => React.ReactNode);
+  /** Holds one height, for content that grows and shrinks as you type. */
+  tall?: boolean;
   children: React.ReactNode;
   style?: ViewStyle;
 }
 
-export function Sheet({ visible, onClose, title, children, style }: SheetProps) {
+export function Sheet({ visible, onClose, title, header, footer, tall = false, children, style }: SheetProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const reduced = useReducedMotion();
   const translateY = useSharedValue(reduced ? 0 : ENTER_OFFSET);
   const wasVisible = useRef(false);
+  const scrolled = useSharedValue(0);
 
   useLayoutEffect(() => {
     if (!visible || reduced) translateY.value = 0;
     else if (!wasVisible.current) translateY.value = ENTER_OFFSET;
     wasVisible.current = visible;
-  }, [visible, reduced, translateY]);
+    if (!visible) scrolled.value = 0;
+  }, [visible, reduced, translateY, scrolled]);
 
   const close = useCallback(() => {
     if (reduced) {
@@ -58,23 +69,69 @@ export function Sheet({ visible, onClose, title, children, style }: SheetProps) 
     });
   }, [height, onClose, reduced, translateY]);
 
-  const pan = useMemo(() => Gesture.Pan()
-    .activeOffsetY(12)
-    .enabled(!reduced)
-    .onUpdate((event) => {
-      translateY.value = Math.max(0, event.translationY);
-    })
-    .onEnd((event, succeeded) => {
-      const shouldClose =
-        succeeded && (event.translationY > DISMISS_DISTANCE || event.velocityY > DISMISS_VELOCITY);
-      if (shouldClose) {
-        translateY.value = withTiming(height, exitTiming, (finished) => {
-          if (finished) runOnJS(onClose)();
-        });
-      } else {
-        translateY.value = withTiming(0, motionTiming.sheet);
-      }
-    }), [height, onClose, reduced, translateY]);
+  /*
+   * The sheet and its content share one finger. A downward drag moves the sheet
+   * only when it starts above the content, or when the content is already at the
+   * top; otherwise it scrolls. Without that, scrolling back up closed the sheet.
+   */
+  const contentTop = useSharedValue(0);
+  const start = useSharedValue({ x: 0, y: 0, above: false });
+  const onScroll = useAnimatedScrollHandler((event) => {
+    scrolled.value = event.contentOffset.y;
+  });
+
+  const gestures = useMemo(() => {
+    const native = Gesture.Native();
+    const drag = Gesture.Pan()
+      .manualActivation(true)
+      .enabled(!reduced)
+      .onTouchesDown((event) => {
+        const touch = event.allTouches[0];
+        if (touch) start.value = { x: touch.absoluteX, y: touch.absoluteY, above: touch.y < contentTop.value };
+      })
+      .onTouchesMove((event, state) => {
+        const touch = event.allTouches[0];
+        if (!touch || translateY.value > 0) return;
+        const down = touch.absoluteY - start.value.y;
+        const across = Math.abs(touch.absoluteX - start.value.x);
+        if (down < -6 || across > 14 || (!start.value.above && scrolled.value > 1)) state.fail();
+        else if (down > 10) state.activate();
+      })
+      .onUpdate((event) => {
+        translateY.value = Math.max(0, event.translationY);
+      })
+      .onEnd((event, succeeded) => {
+        const shouldClose =
+          succeeded && (event.translationY > DISMISS_DISTANCE || event.velocityY > DISMISS_VELOCITY);
+        if (shouldClose) {
+          translateY.value = withTiming(height, exitTiming, (finished) => {
+            if (finished) runOnJS(onClose)();
+          });
+        } else {
+          translateY.value = withTiming(0, motionTiming.sheet);
+        }
+      })
+      .simultaneousWithExternalGesture(native);
+    return { native, drag };
+  }, [contentTop, height, onClose, reduced, scrolled, start, translateY]);
+
+  // The app behind leans back as the sheet rises, and follows it down again.
+  const raised = useSharedValue(0);
+  useAnimatedReaction(
+    () => raised.value * (1 - Math.min(1, Math.max(0, translateY.value) / (height * 0.5))),
+    (depth) => {
+      if (!reduced && visible) sheetDepth.value = depth;
+    },
+    [visible, reduced, height],
+  );
+  useEffect(() => {
+    if (!visible || reduced) return;
+    raised.value = withTiming(1, motionTiming.sheet);
+    return () => {
+      raised.value = 0;
+      sheetDepth.value = withTiming(0, { duration: 220 });
+    };
+  }, [visible, reduced, raised]);
 
   const sheetStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: Math.max(0, translateY.value) }],
@@ -104,44 +161,53 @@ export function Sheet({ visible, onClose, title, children, style }: SheetProps) 
           <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]} />
         </Pressable>
 
-        <GestureDetector gesture={pan}>
+        {/* Lifts the sheet above the keyboard, and shortens a tall one to fit. */}
+        <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={styles.root}>
+        <GestureDetector gesture={gestures.drag}>
           <Animated.View
             style={[
               styles.sheet,
               {
                 backgroundColor: colors.surfaceContainerLow,
-                paddingBottom: insets.bottom + spacing.lg,
-                borderColor: hairline,
+                paddingBottom: Math.max(insets.bottom + 12, 34),
               },
+              tall ? { height: '82%' } : null,
               sheetStyle,
               style ?? {},
             ]}
           >
-            <View style={[styles.grabber, { backgroundColor: colors.outlineVariant }]} />
+            <View style={[styles.grabber, { backgroundColor: colors.unwatched }]} />
             {title ? (
-              <Text variant="headlineMd" style={{ marginBottom: spacing.md }}>
+              <Text variant="section" style={{ marginBottom: 14 }}>
                 {title}
               </Text>
             ) : null}
-            {/*
-              Scrollable, because the sheet is capped at 88% of the screen and
-              had no way to reach anything past that. A library with a lot of
-              genres, or the merged sort-and-filter sheet, simply had its last
-              options clipped off the bottom with no indication they were there.
-
-              `bounces={false}` so a short sheet does not rubber-band against
-              the drag-to-dismiss gesture above it.
-            */}
-            <ScrollView
-              bounces={false}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ paddingBottom: spacing.sm }}
-            >
-              {children}
-            </ScrollView>
+            {header}
+            {/* Capped at 88% of the screen, so anything longer has to scroll. */}
+            <GestureDetector gesture={gestures.native}>
+              <Animated.ScrollView
+                onLayout={(event) => {
+                  contentTop.value = event.nativeEvent.layout.y;
+                }}
+                onScroll={onScroll}
+                scrollEventThrottle={16}
+                bounces={false}
+                overScrollMode="never"
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+                style={tall ? { flex: 1 } : { flexGrow: 0 }}
+                contentContainerStyle={{ paddingBottom: spacing.sm }}
+              >
+                {children}
+              </Animated.ScrollView>
+            </GestureDetector>
+            {footer ? (
+              <View style={{ paddingTop: 12 }}>{typeof footer === 'function' ? footer(close) : footer}</View>
+            ) : null}
           </Animated.View>
         </GestureDetector>
+        </KeyboardAvoidingView>
       </GestureHandlerRootView>
     </Modal>
   );
@@ -149,20 +215,19 @@ export function Sheet({ visible, onClose, title, children, style }: SheetProps) 
 
 const styles = StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { backgroundColor: 'rgba(14,13,11,0.72)' },
+  backdrop: { backgroundColor: 'rgba(5,10,23,0.72)' },
   sheet: {
-    borderTopLeftRadius: radii.xl,
-    borderTopRightRadius: radii.xl,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
+    borderTopLeftRadius: radii.sheet,
+    borderTopRightRadius: radii.sheet,
+    paddingHorizontal: spacing.gutter,
+    paddingTop: 10,
     maxHeight: '88%',
   },
   grabber: {
     width: 40,
-    height: 4,
-    borderRadius: 2,
+    height: 5,
+    borderRadius: 3,
     alignSelf: 'center',
-    marginBottom: spacing.md,
+    marginBottom: 14,
   },
 });

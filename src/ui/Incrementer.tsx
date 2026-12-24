@@ -1,18 +1,20 @@
-import { Ionicons } from '@expo/vector-icons';
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+import React, { useCallback, useEffect, useRef } from 'react';
+import { Pressable, StyleSheet, View, type GestureResponderEvent, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSequence,
   withSpring,
   withTiming,
-  type SharedValue,
 } from 'react-native-reanimated';
 
+import { burstAt } from '@/fx/burst';
+import { RollingNumber } from '@/fx/RollingNumber';
 import { haptics, spring, timing, useReducedMotion } from '@/motion';
-import { hairlineStrong, radii, spacing } from '@/theme/tokens';
+import { radii } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { Glyph } from './Icon';
+import { Ledge } from './Ledge';
 import { Text } from './Text';
 
 /**
@@ -23,8 +25,6 @@ import { Text } from './Text';
  * it lands well inside the 100ms feedback budget even while the JS thread is
  * busy writing to storage and queueing a sync.
  */
-
-const PARTICLE_COUNT = 8;
 
 export interface IncrementButtonProps {
   onIncrement: () => void;
@@ -42,7 +42,7 @@ export interface IncrementButtonProps {
 export function IncrementButton({
   onIncrement,
   disabled = false,
-  size = 52,
+  size = 48,
   accessibilityLabel,
   accessibilityHint = 'Logs one episode',
   style,
@@ -53,18 +53,8 @@ export function IncrementButton({
   const reduced = useReducedMotion();
 
   const scale = useSharedValue(1);
-  const burst = useSharedValue(0);
 
-  const particles = useMemo(
-    () =>
-      Array.from({ length: PARTICLE_COUNT }, (_, index) => {
-        const angle = (index / PARTICLE_COUNT) * Math.PI * 2;
-        return { x: Math.cos(angle), y: Math.sin(angle), key: `p${index}` };
-      }),
-    [],
-  );
-
-  const handlePress = useCallback(() => {
+  const handlePress = useCallback((event: GestureResponderEvent) => {
     if (disabled) return;
 
     // Feedback first, work second. The state update below is synchronous but
@@ -78,27 +68,19 @@ export function IncrementButton({
       );
     } else {
       scale.value = withSequence(
-        withSpring(0.88, { damping: 14, stiffness: 500 }),
+        withSpring(0.72, { damping: 14, stiffness: 500 }),
         withSpring(1, spring.pop),
       );
-      if (celebrate) {
-        burst.value = 0;
-        burst.value = withTiming(1, { duration: 520 });
-      }
+      if (celebrate) burstAt(event.nativeEvent.pageX, event.nativeEvent.pageY, 14, 0.8);
     }
 
     onIncrement();
-  }, [disabled, reduced, onIncrement, scale, burst, celebrate]);
+  }, [disabled, reduced, onIncrement, scale, celebrate]);
 
   const ringStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
   return (
     <View style={[{ width: size, height: size }, style ?? {}]}>
-      {!reduced &&
-        particles.map((particle) => (
-          <Particle key={particle.key} progress={burst} vector={particle} size={size} colour={colors.primary} />
-        ))}
-
       <Animated.View style={[StyleSheet.absoluteFill, ringStyle]}>
         <Pressable
           testID={testID}
@@ -112,64 +94,16 @@ export function IncrementButton({
           style={{
             width: size,
             height: size,
-            borderRadius: size / 2,
-            backgroundColor: disabled ? 'rgba(241,233,218,0.08)' : colors.inverseSurface,
+            borderRadius: radii.lg,
+            backgroundColor: disabled ? colors.surfaceContainerHigh : colors.next,
             alignItems: 'center',
             justifyContent: 'center',
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: hairlineStrong,
           }}
         >
-          <Ionicons
-            name="add"
-            size={size * 0.46}
-            color={disabled ? colors.outline : colors.inverseOnSurface}
-          />
+          <Glyph name="plus" size={size / 2} color={disabled ? colors.onSurfaceVariant : colors.onNext} />
         </Pressable>
       </Animated.View>
     </View>
-  );
-}
-
-function Particle({
-  progress,
-  vector,
-  size,
-  colour,
-}: {
-  progress: SharedValue<number>;
-  vector: { x: number; y: number };
-  size: number;
-  colour: string;
-}) {
-  const style = useAnimatedStyle(() => {
-    const distance = size * 0.85 * progress.value;
-    return {
-      opacity: progress.value === 0 ? 0 : 1 - progress.value,
-      transform: [
-        { translateX: vector.x * distance },
-        { translateY: vector.y * distance },
-        { scale: 1 - progress.value * 0.6 },
-      ],
-    };
-  }, [size]);
-
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={[
-        {
-          position: 'absolute',
-          left: size / 2 - 3,
-          top: size / 2 - 3,
-          width: 6,
-          height: 6,
-          borderRadius: 3,
-          backgroundColor: colour,
-        },
-        style,
-      ]}
-    />
   );
 }
 
@@ -178,24 +112,24 @@ export interface EpisodeCounterProps {
   total: number | null;
   onIncrement: () => void;
   onDecrement: () => void;
-  unit?: string;
-  disabled?: boolean;
+  /** Plural noun: "episodes" or "chapters". */
+  unit: string;
+  /** Width the ledge under the counter fills. */
+  width: number;
 }
 
 /**
- * The large counter used on the detail and edit screens. The number itself
- * springs on change (DESIGN.md, The Incrementer) and announces politely to
- * screen readers rather than firing on every tap.
+ * The large counter on the edit screen. The number itself springs on change and
+ * announces politely to screen readers rather than firing on every tap.
  */
 export function EpisodeCounter({
   progress,
   total,
   onIncrement,
   onDecrement,
-  unit = 'Episodes',
-  disabled = false,
+  unit,
+  width,
 }: EpisodeCounterProps) {
-  const { colors } = useTheme();
   const reduced = useReducedMotion();
   const pop = useSharedValue(1);
   const previous = useRef(progress);
@@ -211,41 +145,27 @@ export function EpisodeCounter({
   }, [progress, reduced, pop]);
 
   const numberStyle = useAnimatedStyle(() => ({ transform: [{ scale: pop.value }] }));
-
-  const atStart = progress <= 0;
-  const atEnd = total !== null && progress >= total;
-  const singularUnit = unit.toLowerCase().replace(/s$/, '');
+  const singular = unit.replace(/s$/, '');
 
   return (
-    <View style={styles.counter}>
-      <StepButton
-        icon="remove"
-        onPress={onDecrement}
-        disabled={disabled || atStart}
-        label={`Remove one ${singularUnit}`}
-      />
-
-      <View style={{ alignItems: 'center', minWidth: 128 }}>
-        <Animated.View style={numberStyle}>
-          <Text variant="displayLg" colour={colors.onSurface}>
-            {progress}
-            <Text variant="headlineSm" colour="onSurfaceVariant">
-              {total ? ` / ${total}` : ''}
-            </Text>
-          </Text>
-        </Animated.View>
-        <Text variant="mono" colour="onSurfaceVariant" uppercase>
-          {unit}
-        </Text>
+    <View style={{ gap: 16 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <StepButton icon="minus" onPress={onDecrement} disabled={progress <= 0} label={`Remove one ${singular}`} />
+        <View style={{ flex: 1, alignItems: 'center' }} accessibilityLiveRegion="polite">
+          <Animated.View style={numberStyle}>
+            <RollingNumber variant="display" value={progress} />
+          </Animated.View>
+          <Text variant="small" colour="onSurfaceVariant">{total ? `of ${total} ${unit}` : unit}</Text>
+        </View>
+        <StepButton
+          icon="plus"
+          onPress={onIncrement}
+          disabled={total !== null && progress >= total}
+          label={`Add one ${singular}`}
+          log
+        />
       </View>
-
-      <StepButton
-        icon="add"
-        onPress={onIncrement}
-        disabled={disabled || atEnd}
-        label={`Add one ${singularUnit}`}
-        primary
-      />
+      <Ledge progress={progress} total={total} width={width} height={18} />
     </View>
   );
 }
@@ -255,29 +175,22 @@ function StepButton({
   onPress,
   disabled,
   label,
-  primary = false,
+  log = false,
 }: {
-  icon: 'add' | 'remove';
+  icon: 'plus' | 'minus';
   onPress: () => void;
   disabled: boolean;
   label: string;
-  primary?: boolean;
+  log?: boolean;
 }) {
   const { colors } = useTheme();
   const scale = useSharedValue(1);
   const reduced = useReducedMotion();
-
   const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
-  function resolveBackground(): string {
-    if (!primary) return 'rgba(241,233,218,0.06)';
-    if (disabled) return 'rgba(241,233,218,0.08)';
-    return colors.primary;
-  }
-
-  const press = () => {
-    if (disabled) return;
+  const press = (event: GestureResponderEvent) => {
     haptics.tick();
+    if (log) burstAt(event.nativeEvent.pageX, event.nativeEvent.pageY, 14, 0.8);
     scale.value = reduced
       ? withTiming(1, timing.reduced)
       : withSequence(withSpring(0.86, { damping: 16, stiffness: 500 }), withSpring(1, spring.pop));
@@ -294,35 +207,17 @@ function StepButton({
         accessibilityState={{ disabled }}
         hitSlop={8}
         style={{
-          width: 52,
-          height: 52,
-          borderRadius: 26,
+          width: 56,
+          height: 56,
+          borderRadius: radii.lg,
           alignItems: 'center',
           justifyContent: 'center',
-          borderWidth: StyleSheet.hairlineWidth,
-          borderColor: hairlineStrong,
-          backgroundColor: resolveBackground(),
+          backgroundColor: log ? colors.next : colors.surfaceContainerLow,
           opacity: disabled ? 0.45 : 1,
         }}
       >
-        <Ionicons
-          name={icon}
-          size={24}
-          color={primary && !disabled ? colors.onPrimary : colors.onSurface}
-        />
+        <Glyph name={icon} size={24} color={log ? colors.onNext : colors.onSurface} />
       </Pressable>
     </Animated.View>
   );
 }
-
-const styles = StyleSheet.create({
-  counter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.lg,
-  },
-});
-

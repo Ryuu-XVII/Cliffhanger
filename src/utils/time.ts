@@ -21,31 +21,23 @@ export function formatClock(seconds: number): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
-/** The Home masthead overline: "THU 19 NOV  ·  21:07". */
-export function formatMastheadDate(now: Date): string {
-  const weekday = now.toLocaleDateString('en-GB', { weekday: 'short' });
-  const month = now.toLocaleDateString('en-GB', { month: 'short' });
-  const clock = formatClock(Math.floor(now.getTime() / 1000));
-  return `${weekday} ${now.getDate()} ${month}  ·  ${clock}`.toUpperCase();
-}
-
-/** "This morning" / "This afternoon" / "Tonight" for the Home greeting. */
-export function greetingFor(now: Date): string {
+/** Home's title: "Thursday morning", "Thursday night". */
+export function dayAndTimeLabel(now: Date): string {
+  const weekday = now.toLocaleDateString('en-GB', { weekday: 'long' });
   const hour = now.getHours();
-  if (hour >= 5 && hour < 12) return 'This morning';
-  if (hour >= 12 && hour < 17) return 'This afternoon';
-  return 'Tonight';
+  if (hour >= 5 && hour < 12) return `${weekday} morning`;
+  if (hour >= 12 && hour < 17) return `${weekday} afternoon`;
+  return `${weekday} night`;
 }
 
-/** Countdown pill copy: "IN 23 MIN", "IN 1H 53M", or a day name past today. */
-export function countdownPillLabel(airingAtSeconds: number, now: Date): string {
-  const day = airingDayLabel(airingAtSeconds, now);
-  if (day !== 'Today') return day;
+/** "in 2 h 16 min" for a broadcast today; empty once the day itself says enough. */
+export function airingCountdown(airingAtSeconds: number, now: Date): string {
+  if (airingDayLabel(airingAtSeconds, now) !== 'Today') return '';
   const secondsUntil = airingAtSeconds - Math.floor(now.getTime() / 1000);
   if (secondsUntil <= 0) return 'Airing now';
   const hours = Math.floor(secondsUntil / 3_600);
   const minutes = Math.floor((secondsUntil % 3_600) / 60);
-  return hours > 0 ? `in ${hours}h ${minutes}m` : `in ${Math.max(1, minutes)} min`;
+  return hours > 0 ? `in ${hours} h ${minutes} min` : `in ${Math.max(1, minutes)} min`;
 }
 
 export function airingDayLabel(airingAtSeconds: number, now = new Date()): string {
@@ -67,6 +59,25 @@ export function formatDate(timestamp: number | null): string {
     month: 'short',
     year: 'numeric',
   });
+}
+
+/** Editable form of a date: "2024-05-31", in local time. */
+export function toIsoDay(timestamp: number | null): string {
+  if (timestamp === null) return '';
+  const date = new Date(timestamp);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Reads "2024-05-31" back. Null for anything that is not a real past day. */
+export function parseIsoDay(text: string, now = new Date()): number | null {
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text.trim());
+  if (!match) return null;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(year, month - 1, day);
+  // The Date constructor rolls 31 February into March, so check it round-trips.
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return year >= 1950 && date.getTime() <= now.getTime() ? date.getTime() : null;
 }
 
 export function formatFuzzyDate(

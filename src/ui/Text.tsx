@@ -8,8 +8,6 @@ import type { Palette } from '@/theme/tokens';
 export interface TextProps extends RNTextProps {
   variant?: TypeToken;
   colour?: keyof Palette | string;
-  /** Sentence case is the house style (§10) - this only affects letterform. */
-  uppercase?: boolean;
   align?: 'left' | 'center' | 'right';
 }
 
@@ -18,9 +16,8 @@ export interface TextProps extends RNTextProps {
  * font family and AA-contrast defaults everywhere, with no per-screen drift.
  */
 export function Text({
-  variant = 'bodyMd',
+  variant = 'body',
   colour = 'onSurface',
-  uppercase,
   align,
   style,
   ...rest
@@ -37,7 +34,6 @@ export function Text({
       style={[
         theme.type[variant],
         { color: resolved },
-        uppercase ? { textTransform: 'uppercase' } : null,
         align ? { textAlign: align } : null,
         style,
       ]}

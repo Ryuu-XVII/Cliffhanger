@@ -1,78 +1,64 @@
 import { applyAuthUrl } from '@/data/auth';
 
 /**
- * The bug this covers: signUpWithEmail() creates the account, Supabase mails
- * a confirmation link, and the app has to actually turn that link into a
- * session when it's tapped - otherwise the account exists, confirmed, while
- * the app stays stuck on the guest identity forever with nothing to explain
- * why. applyAuthUrl is the piece that closes that loop, for both link shapes
- * Supabase actually sends (PKCE `?code=` and implicit `#access_token=`), plus
- * a magic-link/OAuth deep link arriving mid-navigation.
+ * signUpWithEmail() creates the account and Supabase mails a link, and the app
+ * has to turn that link into a session when it is tapped. Any web page can open
+ * the same kind of link, so it must also refuse one the user did not ask for.
  */
 
-const mockExchangeCodeForSession = jest.fn(async (_code: string) => ({ error: null as { message: string } | null }));
-const mockSetSession = jest.fn(async (_tokens: { access_token: string; refresh_token: string }) => ({
-  error: null as { message: string } | null,
-}));
+const mockExchange = jest.fn();
+const mockSetSession = jest.fn();
 
 jest.mock('@/data/supabase', () => ({
   supabase: {
     auth: {
-      exchangeCodeForSession: (code: string) => mockExchangeCodeForSession(code),
-      setSession: (tokens: { access_token: string; refresh_token: string }) => mockSetSession(tokens),
+      exchangeCodeForSession: (code: string) => mockExchange(code),
+      setSession: (tokens: unknown) => mockSetSession(tokens),
     },
   },
 }));
 
 describe('applyAuthUrl', () => {
   beforeEach(() => {
-    mockExchangeCodeForSession.mockClear();
-    mockSetSession.mockClear();
+    mockSetSession.mockReset();
+    mockExchange.mockReset().mockResolvedValue({ data: { redirectType: null }, error: null });
   });
 
-  it('exchanges a PKCE code (Google/Apple OAuth, and PKCE-mode email links)', async () => {
-    const applied = await applyAuthUrl('cliffhanger://auth-callback?code=abc123');
-    expect(applied).toBe(true);
-    expect(mockExchangeCodeForSession).toHaveBeenCalledWith('abc123');
+  it('exchanges the code from an email or OAuth link', async () => {
+    await expect(applyAuthUrl('cliffhanger://auth-callback?code=abc123')).resolves.toBe('signed-in');
+    expect(mockExchange).toHaveBeenCalledWith('abc123');
+  });
+
+  it('refuses a link that carries a ready-made session', async () => {
+    await expect(
+      applyAuthUrl('cliffhanger://auth-callback#access_token=attacker&refresh_token=attacker&type=signup'),
+    ).resolves.toBe('none');
     expect(mockSetSession).not.toHaveBeenCalled();
+    expect(mockExchange).not.toHaveBeenCalled();
   });
 
-  it('sets the session from implicit-flow tokens (email confirmation, password recovery, magic links)', async () => {
-    const applied = await applyAuthUrl(
-      'cliffhanger://auth-callback#access_token=at-1&refresh_token=rt-1&type=signup',
-    );
-    expect(applied).toBe(true);
-    expect(mockSetSession).toHaveBeenCalledWith({ access_token: 'at-1', refresh_token: 'rt-1' });
-    expect(mockExchangeCodeForSession).not.toHaveBeenCalled();
+  it('ignores codes on any other route', async () => {
+    await expect(applyAuthUrl('cliffhanger://title/1?next=auth-callback&code=a')).resolves.toBe('none');
+    await expect(applyAuthUrl('https://evil.example/auth-callback?code=a')).resolves.toBe('none');
+    expect(mockExchange).not.toHaveBeenCalled();
   });
 
-  it('returns false, not an error, for a deep link that carries neither shape', async () => {
-    // e.g. a notification deep link, or any other in-app URL a passive
-    // listener sees that has nothing to do with auth.
-    const applied = await applyAuthUrl('cliffhanger://title/12345');
-    expect(applied).toBe(false);
-    expect(mockExchangeCodeForSession).not.toHaveBeenCalled();
-    expect(mockSetSession).not.toHaveBeenCalled();
+  it('takes the recovery state from the exchange, not from the link', async () => {
+    mockExchange.mockResolvedValueOnce({ data: { redirectType: 'recovery' }, error: null });
+    await expect(applyAuthUrl('cliffhanger://auth-callback?code=reset')).resolves.toBe('recovery');
+    await expect(applyAuthUrl('cliffhanger://auth-callback?type=recovery&code=plain')).resolves.toBe('signed-in');
   });
 
-  it('does not treat a half-formed implicit URL as valid', async () => {
-    // access_token present but refresh_token missing - must not silently succeed.
-    const applied = await applyAuthUrl('cliffhanger://auth-callback#access_token=at-1');
-    expect(applied).toBe(false);
-    expect(mockSetSession).not.toHaveBeenCalled();
+  it('exchanges a code once when two listeners receive the same redirect', async () => {
+    const url = 'cliffhanger://auth-callback?code=shared';
+    await expect(Promise.all([applyAuthUrl(url), applyAuthUrl(url)])).resolves.toEqual(['signed-in', 'signed-in']);
+    expect(mockExchange).toHaveBeenCalledTimes(1);
   });
 
   it('throws when Supabase rejects the code, rather than reporting success', async () => {
-    mockExchangeCodeForSession.mockResolvedValueOnce({ error: { message: 'invalid grant' } });
+    mockExchange.mockResolvedValueOnce({ data: null, error: { message: 'invalid grant' } });
     await expect(applyAuthUrl('cliffhanger://auth-callback?code=expired')).rejects.toMatchObject({
       message: 'invalid grant',
     });
-  });
-
-  it('throws when Supabase rejects the tokens, rather than reporting success', async () => {
-    mockSetSession.mockResolvedValueOnce({ error: { message: 'invalid token' } });
-    await expect(
-      applyAuthUrl('cliffhanger://auth-callback#access_token=at-1&refresh_token=rt-1'),
-    ).rejects.toMatchObject({ message: 'invalid token' });
   });
 });

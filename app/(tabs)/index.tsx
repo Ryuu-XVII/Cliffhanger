@@ -1,36 +1,39 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useCallback, useEffect, useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
 
-import type { AiringScheduleItem } from '@/api/anilist';
-import { useAiringWindow } from '@/api/hooks';
-import { isActiveEntry } from '@/data/models';
-import { AiringRow } from '@/features/home/components/AiringRow';
-import { JumpBackIn } from '@/features/home/components/JumpBackIn';
-import { RosterCard } from '@/features/home/components/RosterCard';
+import { useMediaByIds } from '@/api/hooks';
+import { isActiveEntry, type LibraryEntry } from '@/data/models';
+import { toSnapshot } from '@/data/transforms';
 import { UpgradePrompt } from '@/features/account/UpgradePrompt';
+import { AiringWeek } from '@/features/home/components/AiringWeek';
+import { EmptyHome } from '@/features/home/components/EmptyHome';
+import { PicksCard } from '@/features/home/components/PicksCard';
+import { UpNext } from '@/features/home/components/UpNext';
+import { SeriesRow } from '@/features/library/components/SeriesRow';
 import { SyncBanner } from '@/features/library/components/SyncBanner';
+import { loggable, nextEpisodeState, useUpcomingEpisodes } from '@/features/progress/nextEpisode';
+import { Enter } from '@/motion';
 import { useRecommendationInbox } from '@/features/recommendations/dailyRecommendations';
 import { displayName, useAuthStore } from '@/stores/authStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { spacing } from '@/theme/tokens';
 import { ScreenHeader, SectionHeader } from '@/ui/Header';
 import { PullToRefresh } from '@/ui/PullToRefresh';
-import { Screen, useTabBarClearance } from '@/ui/Screen';
+import { Screen, TAB_CONTENT_END } from '@/ui/Screen';
 import { SkeletonRow } from '@/ui/Skeleton';
-import { EmptyState, ErrorState } from '@/ui/States';
+import { ErrorState } from '@/ui/States';
 import { Text } from '@/ui/Text';
-import { formatMastheadDate, greetingFor } from '@/utils/time';
+import { dayAndTimeLabel } from '@/utils/time';
+import { useMinuteClock } from '@/utils/useMinuteClock';
 
 /**
  * Home exists to answer one question in under a second: what do I watch next,
  * and can I log it without going anywhere? Everything else on this screen is
- * secondary to the +1 (F-05).
+ * secondary to that (F-05).
  */
-
-// §12 caps how much we ask the airing API; a week matches the "airing soon" framing.
-const AIRING_WINDOW_HOURS = 24 * 7;
-const MAX_AIRING_ROWS = 6;
+const MAX_ALSO_WATCHING = 5;
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -38,41 +41,30 @@ export default function HomeScreen() {
   const sync = useLibraryStore((state) => state.sync);
   const refreshSnapshot = useLibraryStore((state) => state.refreshSnapshot);
   const name = useAuthStore(displayName);
-  const tabBarClearance = useTabBarClearance();
-  const now = useMinuteClock();
   const inbox = useRecommendationInbox();
+  const now = useMinuteClock();
+  const scrollY = useSharedValue(0);
+  const nowSeconds = Math.floor(now.getTime() / 1000);
 
   const watching = useMemo(
-    () =>
-      Object.values(entries)
-        .filter(isActiveEntry)
-        .sort((a, b) => b.updatedAt - a.updatedAt),
+    () => Object.values(entries).filter(isActiveEntry).sort((a, b) => b.updatedAt - a.updatedAt),
     [entries],
   );
-
   const hero = watching[0] ?? null;
-  const roster = hero ? watching.slice(1) : watching;
+  const others = watching.slice(1);
 
-  const airingQuery = useAiringWindow(AIRING_WINDOW_HOURS);
-
-  const trackedIds = useMemo(
-    () =>
-      new Set(
-        Object.values(entries)
-          .filter((entry) => isActiveEntry(entry) || entry.status === 'PLANNING')
-          .map((entry) => entry.anilistId),
-      ),
-    [entries],
-  );
+  const { query: airingQuery, upcoming } = useUpcomingEpisodes();
+  const stateOf = (entry: LibraryEntry) =>
+    nextEpisodeState(entry, upcoming.get(entry.anilistId), nowSeconds);
 
   // Only surface airings for titles the user actually tracks - a generic
   // schedule is noise.
   const trackedAiring = useMemo(
-    () =>
-      (airingQuery.data ?? [])
-        .filter((item) => item.media && trackedIds.has(item.media.id))
-        .slice(0, MAX_AIRING_ROWS),
-    [airingQuery.data, trackedIds],
+    () => (airingQuery.data ?? []).filter((item) => {
+      const entry = item.media ? entries[String(item.media.id)] : undefined;
+      return entry !== undefined && (isActiveEntry(entry) || entry.status === 'PLANNING');
+    }),
+    [airingQuery.data, entries],
   );
 
   /*
@@ -89,32 +81,41 @@ export default function HomeScreen() {
       if (!media || !entries[String(media.id)]) continue;
       refreshSnapshot(media.id, {
         nextAiringAt: item.airingAt,
-        totalEpisodes: media.episodes ?? null,
+        ...(media.episodes ? { totalEpisodes: media.episodes } : null),
         airingStatus: media.status ?? null,
       });
     }
   }, [airingQuery.data, entries, refreshSnapshot]);
 
+  // AniList fills in many episode counts only when a show ends, by which time it
+  // has left the airing window above. Without the count, progress has no cap.
+  const unknownLength = useMemo(
+    () => Object.values(entries)
+      .filter((entry) => entry.mediaType !== 'MANGA' && !entry.snapshot.totalEpisodes)
+      .map((entry) => entry.anilistId)
+      .sort((a, b) => a - b),
+    [entries],
+  );
+  const { data: lengths, refetch: refetchLengths } = useMediaByIds(unknownLength);
+  useEffect(() => {
+    for (const media of lengths ?? []) {
+      if (media.episodes) refreshSnapshot(media.id, toSnapshot(media));
+    }
+  }, [lengths, refreshSnapshot]);
+
   const onRefresh = useCallback(async () => {
-    await Promise.all([sync(), airingQuery.refetch()]);
-  }, [sync, airingQuery.refetch]);
-
-  const progressById = useMemo(() => {
-    const map = new Map<number, number>();
-    for (const entry of Object.values(entries)) map.set(entry.anilistId, entry.progress);
-    return map;
-  }, [entries]);
-
-  const allToday = trackedAiring.length > 0 &&
-    trackedAiring.every((item) => new Date(item.airingAt * 1000).toDateString() === now.toDateString());
-  const rawFirst = name.split(/[\s@]/)[0] || name;
-  const firstName = rawFirst.charAt(0).toUpperCase() + rawFirst.slice(1);
+    await Promise.all([
+      sync(),
+      airingQuery.refetch(),
+      unknownLength.length > 0 ? refetchLengths() : null,
+    ]);
+  }, [sync, airingQuery.refetch, refetchLengths, unknownLength.length]);
 
   return (
     <Screen motion="tab">
       <ScreenHeader
-        overline={formatMastheadDate(now)}
-        title={`${greetingFor(now)},\n${firstName}.`}
+        size="medium"
+        title={dayAndTimeLabel(now)}
         onNotificationsPress={() => router.push('/notifications')}
         hasUnreadNotifications={inbox.items.some((item) => !item.read)}
         onAvatarPress={() => router.push('/(tabs)/profile')}
@@ -123,139 +124,64 @@ export default function HomeScreen() {
 
       <PullToRefresh
         onRefresh={onRefresh}
-        contentContainerStyle={{ paddingBottom: tabBarClearance }}
+        scrollY={scrollY}
+        contentContainerStyle={{ paddingBottom: TAB_CONTENT_END }}
         showsVerticalScrollIndicator={false}
       >
         <SyncBanner />
         <UpgradePrompt />
 
-        <SectionHeader
-          title="Daily picks"
-          actionLabel="View picks"
-          onAction={() => router.push('/recommendations')}
-        />
-
         {hero ? (
-          <JumpBackIn entry={hero} />
+          <UpNext entry={hero} state={stateOf(hero)} now={now} scrollY={scrollY} available={loggable(hero, upcoming.get(hero.anilistId))} />
         ) : (
-          <EmptyState
-            icon="play-circle-outline"
-            title="Nothing on the go"
-            message="Find a series and add it to Watching. It will show up right here, one tap from logging."
-            actionLabel="Find something"
-            onAction={() => router.push('/search')}
-          />
+          <EmptyHome onFind={() => router.push('/search')} />
         )}
 
-        <View style={{ marginTop: 34 }}>
-          <SectionHeader
-            title={allToday || trackedAiring.length === 0 ? 'Airing tonight' : 'Airing soon'}
-            meta={
-              trackedAiring.length > 0
-                ? `${trackedAiring.length} episode${trackedAiring.length === 1 ? '' : 's'}`
-                : undefined
-            }
-          />
-
-          {renderAiringSection({
-            isLoading: airingQuery.isLoading,
-            isError: airingQuery.isError,
-            error: airingQuery.error,
-            onRetry: () => void airingQuery.refetch(),
-            items: trackedAiring,
-            hasHero: hero !== null,
-            progressById,
-            now,
-          })}
-        </View>
-
-        {roster.length > 0 ? (
-          <View style={{ marginTop: 34 }}>
-            <SectionHeader
-              title="Still on the go"
-              actionLabel="See all"
-              onAction={() => router.push('/(tabs)/library')}
-            />
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ paddingHorizontal: spacing.safeMargin, gap: 12 }}
-              // A rail this short does not need virtualisation; keeping it a
-              // ScrollView avoids the nested-list warning and the jank with it.
-              removeClippedSubviews
-            >
-              {roster.map((entry) => (
-                <RosterCard key={entry.anilistId} entry={entry} />
-              ))}
-            </ScrollView>
+        {hero || trackedAiring.length > 0 ? (
+          <View style={styles.section}>
+            <SectionHeader title="Airing this week" />
+            {airingQuery.isLoading ? (
+              <View style={{ paddingHorizontal: spacing.gutter }}>
+                <SkeletonRow />
+              </View>
+            ) : airingQuery.isError ? (
+              <ErrorState error={airingQuery.error} onRetry={() => void airingQuery.refetch()} compact />
+            ) : trackedAiring.length > 0 ? (
+              <AiringWeek items={trackedAiring} now={now} />
+            ) : (
+              <Text variant="body" colour="onSurfaceVariant" style={{ paddingHorizontal: spacing.gutter }}>
+                Nothing on your lists airs in the next seven days.
+              </Text>
+            )}
           </View>
         ) : null}
 
+        {others.length > 0 ? (
+          <View style={[styles.section, { gap: 18 }]}>
+            <SectionHeader
+              title="Also watching"
+              actionLabel={`All ${watching.length}`}
+              onAction={() => router.push('/(tabs)/library')}
+            />
+            <View style={{ paddingHorizontal: spacing.gutter, gap: 18 }}>
+              {others.slice(0, MAX_ALSO_WATCHING).map((entry, index) => (
+                <Enter key={entry.anilistId} index={index} delay={240} from="right">
+                <SeriesRow entry={entry} state={stateOf(entry)} now={now} placement="home" />
+                </Enter>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        <PicksCard />
       </PullToRefresh>
     </Screen>
   );
 }
 
-function renderAiringSection(props: {
-  isLoading: boolean;
-  isError: boolean;
-  error: unknown;
-  onRetry: () => void;
-  items: AiringScheduleItem[];
-  hasHero: boolean;
-  progressById: Map<number, number>;
-  now: Date;
-}) {
-  const { isLoading, isError, error, onRetry, items, hasHero, progressById, now } = props;
-
-  if (isLoading) {
-    return (
-      <View style={{ paddingHorizontal: spacing.safeMargin }}>
-        <SkeletonRow />
-        <SkeletonRow />
-      </View>
-    );
-  }
-
-  if (isError) {
-    return <ErrorState error={error} onRetry={onRetry} compact />;
-  }
-
-  if (items.length > 0) {
-    return (
-      <View style={{ paddingHorizontal: spacing.safeMargin }}>
-        {items.map((item, index) => (
-          <AiringRow
-            key={`${item.id}:${item.episode}`}
-            item={item}
-            progress={item.media ? progressById.get(item.media.id) : undefined}
-            isNext={index === 0}
-            isLast={index === items.length - 1}
-            now={now}
-          />
-        ))}
-      </View>
-    );
-  }
-
-  return (
-    <Text variant="bodyMd" colour="onSurfaceVariant" style={{ paddingHorizontal: spacing.safeMargin }}>
-      {hasHero
-        ? 'No episodes scheduled for your list in the next week.'
-        : 'Track an airing series to see countdowns here.'}
-    </Text>
-  );
-}
-
-/** Wall clock that ticks on the minute: drives the masthead and countdowns. */
-function useMinuteClock(): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
+const styles = StyleSheet.create({
+  section: { marginTop: 36, gap: 14 },
+});
 
 /* A render error here is contained to this screen: the navigator and every
    other route stay mounted, so backing out still works. */

@@ -1,124 +1,57 @@
 import { Platform, type TextStyle } from 'react-native';
 
 /**
- * Fraunces (editorial display) + Geist (UI) + Geist Mono (broadcast metadata:
- * times, countdowns, episode counters), matching the Figma Home redesign.
- * Sizes here are the *base*; `useTypography` scales them with the OS font
- * scale (dynamic type) and clamps the multiplier so layouts never shatter.
+ * Dela Gothic One (titles and numerals) + Zen Kaku Gothic New (everything
+ * else), one token per text style in Figma. Both faces carry Japanese, so
+ * native titles sit in the same voice as English ones.
+ *
+ * Sizes here are the *base*; the theme scales them with the OS font scale
+ * (dynamic type) and clamps the multiplier so layouts never shatter.
  */
 export const fontFamily = {
-  display: 'Fraunces_400Regular',
-  displayItalic: 'Fraunces_400Regular_Italic',
-  displaySemibold: 'Fraunces_600SemiBold',
-  body: 'Geist_400Regular',
-  bodyMedium: 'Geist_500Medium',
-  bodySemibold: 'Geist_600SemiBold',
-  bodyBold: 'Geist_700Bold',
-  mono: 'GeistMono_500Medium',
-  monoRegular: 'GeistMono_400Regular',
+  display: 'DelaGothicOne_400Regular',
+  medium: 'ZenKakuGothicNew_500Medium',
+  bold: 'ZenKakuGothicNew_700Bold',
+  black: 'ZenKakuGothicNew_900Black',
 } as const;
 
 export type TypeToken =
-  | 'displayXl'
-  | 'displayLg'
-  | 'displayLgMobile'
-  | 'displayItalic'
-  | 'headlineMd'
-  | 'headlineSm'
-  | 'titleMd'
-  | 'bodyLg'
-  | 'bodyMd'
-  | 'bodySm'
-  | 'labelLg'
-  | 'labelSm'
-  | 'mono'
-  | 'monoLg';
+  | 'display'
+  | 'displayMd'
+  | 'displaySm'
+  | 'section'
+  | 'row'
+  | 'body'
+  | 'small'
+  | 'button'
+  | 'label'
+  | 'tab';
+
+function face(family: string, fontSize: number, lineHeight: number): TextStyle {
+  return { fontFamily: family, fontSize, lineHeight };
+}
 
 export const type: Record<TypeToken, TextStyle> = {
-  /** Big editorial moments: stats totals, onboarding. */
-  displayXl: {
-    fontFamily: fontFamily.display,
-    fontSize: 48,
-    lineHeight: 50,
-    letterSpacing: -1.2,
-  },
-  /** Screen greeting / title ("Tonight, Adnaan."). */
-  displayLg: {
-    fontFamily: fontFamily.display,
-    fontSize: 38,
-    lineHeight: 40,
-    letterSpacing: -0.76,
-  },
-  /** Section heads ("Airing tonight"). */
-  displayLgMobile: {
-    fontFamily: fontFamily.display,
-    fontSize: 26,
-    lineHeight: 32,
-    letterSpacing: -0.4,
-  },
-  /** Featured titles set in italic on cover art. */
-  displayItalic: {
-    fontFamily: fontFamily.displayItalic,
-    fontSize: 36,
-    lineHeight: 38,
-    letterSpacing: -0.72,
-  },
-  headlineMd: {
-    fontFamily: fontFamily.display,
-    fontSize: 24,
-    lineHeight: 30,
-    letterSpacing: -0.3,
-  },
-  headlineSm: {
-    fontFamily: fontFamily.display,
-    fontSize: 20,
-    lineHeight: 26,
-    letterSpacing: -0.2,
-  },
-  /** List-row titles ("Dandadan"). */
-  titleMd: {
-    fontFamily: fontFamily.bodySemibold,
-    fontSize: 16,
-    lineHeight: 21,
-  },
-  bodyLg: {
-    fontFamily: fontFamily.body,
-    fontSize: 17,
-    lineHeight: 26,
-  },
-  bodyMd: {
-    fontFamily: fontFamily.body,
-    fontSize: 15,
-    lineHeight: 22,
-  },
-  bodySm: {
-    fontFamily: fontFamily.body,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  labelLg: {
-    fontFamily: fontFamily.bodySemibold,
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  labelSm: {
-    fontFamily: fontFamily.bodyMedium,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  /** Tracked mono caps: overlines, meta, countdown pills. Pair with `uppercase`. */
-  mono: {
-    fontFamily: fontFamily.mono,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.88,
-  },
-  /** Airing times in the schedule column. */
-  monoLg: {
-    fontFamily: fontFamily.mono,
-    fontSize: 14,
-    lineHeight: 18,
-  },
+  /** Display/Large */
+  display: face(fontFamily.display, 30, 36),
+  /** Display/Medium */
+  displayMd: face(fontFamily.display, 22, 28),
+  /** Display/Small */
+  displaySm: face(fontFamily.display, 16, 22),
+  /** Title/Section */
+  section: face(fontFamily.black, 20, 26),
+  /** Title/Row */
+  row: face(fontFamily.bold, 16, 22),
+  /** Body/Regular */
+  body: face(fontFamily.medium, 15, 23),
+  /** Body/Small */
+  small: face(fontFamily.medium, 13, 18),
+  /** Label/Button */
+  button: face(fontFamily.black, 16, 22),
+  /** Label/Small */
+  label: face(fontFamily.bold, 13, 18),
+  /** Label/Tab */
+  tab: face(fontFamily.bold, 12, 16),
 };
 
 /** Dynamic type: honour the OS scale but clamp so the shell stays usable. */
@@ -133,8 +66,7 @@ export function scaleType(style: TextStyle, fontScale: number): TextStyle {
     ...style,
     fontSize: size,
     lineHeight: line,
-    // Fraunces carries tall ascenders; drop Android's extra font padding so
-    // tight display leading matches the design instead of drifting.
+    // Drop Android's extra font padding so tight display leading matches Figma.
     ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
   };
 }

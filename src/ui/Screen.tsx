@@ -27,23 +27,38 @@ export function Screen({
   );
 }
 
+let travel = 0;
+
+/** Called by the tab bar, so a screen arrives from the side its tab is on. */
+export function setTabDirection(from: number, to: number): void {
+  travel = Math.sign(to - from) * 64;
+}
+
+function tabTravel(): number {
+  return travel;
+}
+
 function TabReveal({ children }: { children: React.ReactNode }) {
   const focused = useIsFocused();
   return (
-    <MotionReveal active={focused} distance={6} style={styles.root}>
+    <MotionReveal active={focused} distance={0} sideways={tabTravel} initialOpacity={0.3} style={styles.root}>
       {children}
     </MotionReveal>
   );
 }
 
-/** Height of the floating tab dock plus the breathing room above it. */
-const TAB_DOCK_HEIGHT = 68 + 12 + 40;
+/** Icon, label and padding of the tab bar, before the home indicator. */
+export const TAB_BAR_CONTENT = 62;
+const TAB_BAR_MIN_INSET = 22;
 
-/** Bottom padding that clears the floating tab dock plus the home indicator. */
-export function useTabBarClearance(): number {
+/** Full height of the tab bar: 84 in Figma, taller where the system inset is. */
+export function useTabBarHeight(): number {
   const insets = useSafeAreaInsets();
-  return insets.bottom + TAB_DOCK_HEIGHT;
+  return TAB_BAR_CONTENT + Math.max(insets.bottom, TAB_BAR_MIN_INSET);
 }
+
+/** The tab bar is in the layout, so scrolling content only needs room to end. */
+export const TAB_CONTENT_END = 32;
 
 const styles = StyleSheet.create({
   root: { flex: 1 },

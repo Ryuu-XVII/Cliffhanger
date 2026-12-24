@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { Pressable, ScrollView, Switch, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import {
   cancelAll,
@@ -9,17 +9,26 @@ import {
   scheduledCount,
   syncAiringNotifications,
 } from '@/features/notifications/notifications';
+import { Stagger } from '@/motion';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useAuthStore } from '@/stores/authStore';
 import { toast } from '@/stores/toastStore';
-import { hairline, radii, spacing } from '@/theme/tokens';
-import { useTheme } from '@/theme/ThemeProvider';
-import { Input } from '@/ui/Input';
+import { spacing } from '@/theme/tokens';
+import { Banner } from '@/ui/Banner';
 import { Button } from '@/ui/Button';
-import { Chip } from '@/ui/Chip';
+import { Chip, ChipGroup } from '@/ui/Chip';
+import { Field } from '@/ui/Field';
 import { ScreenHeader } from '@/ui/Header';
+import { ToggleRow } from '@/ui/Row';
 import { Screen } from '@/ui/Screen';
+import { Section } from '@/ui/Section';
 import { Text } from '@/ui/Text';
+
+const TIME_INPUT = {
+  placeholder: 'HH:MM',
+  keyboardType: 'numbers-and-punctuation',
+  maxLength: 5,
+} as const;
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -32,9 +41,9 @@ type QuietWindow = { start: string; end: string } | null;
 
 const QUIET_PRESETS: Array<{ label: string; value: QuietWindow }> = [
   { label: 'Off', value: null },
-  { label: '22:00 - 07:00', value: { start: '22:00', end: '07:00' } },
-  { label: '23:00 - 08:00', value: { start: '23:00', end: '08:00' } },
-  { label: '00:00 - 06:00', value: { start: '00:00', end: '06:00' } },
+  { label: '22:00 to 07:00', value: { start: '22:00', end: '07:00' } },
+  { label: '23:00 to 08:00', value: { start: '23:00', end: '08:00' } },
+  { label: '00:00 to 06:00', value: { start: '00:00', end: '06:00' } },
 ];
 
 function isSameWindow(a: QuietWindow, b: QuietWindow): boolean {
@@ -43,7 +52,6 @@ function isSameWindow(a: QuietWindow, b: QuietWindow): boolean {
 }
 
 export default function NotificationSettingsScreen() {
-  const { colors } = useTheme();
   const router = useRouter();
   const signedIn = useAuthStore((state) => Boolean(state.user));
   const settings = useSettingsStore((state) => state.settings);
@@ -123,28 +131,18 @@ export default function NotificationSettingsScreen() {
       <ScreenHeader title="Notifications" showBack />
 
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl * 2 }}>
+        <Stagger>
         {granted === false ? (
-          <View
-            style={{
-              marginHorizontal: spacing.gutter,
-              padding: spacing.md,
-              borderRadius: radii.lg,
-              backgroundColor: colors.surfaceContainerLow,
-              borderWidth: 1,
-              borderColor: colors.surfaceContainerHighest,
-            }}
-          >
-            <Text variant="bodyMd">Notifications are blocked</Text>
-            <Text variant="labelSm" colour="onSurfaceVariant" style={{ marginTop: 4 }}>
-              Turn them on for Cliffhanger in your device settings, then come back here.
-            </Text>
-          </View>
+          <Banner
+            icon="bell"
+            message="Alerts are blocked. Allow them for Cliffhanger in your device settings, then come back."
+          />
         ) : null}
 
-        <Section title="Airing alerts">
+        <Section title="Airing alerts" first>
           <ToggleRow
             label="Tell me when an episode airs"
-            hint="Applies to everything in Watching unless you turn it off per title."
+            hint="Covers everything in Watching unless you turn a title off."
             value={settings.notificationsEnabled}
             onChange={(value) => {
               update({ notificationsEnabled: value });
@@ -157,8 +155,8 @@ export default function NotificationSettingsScreen() {
             }}
           />
           <ToggleRow
-            label="On by default for new entries"
-            hint="Planning entries stay silent either way."
+            label="On for new titles"
+            hint="Planning stays silent either way."
             value={settings.notifyOnAiringDefault}
             onChange={(value) => update({ notifyOnAiringDefault: value })}
           />
@@ -166,15 +164,15 @@ export default function NotificationSettingsScreen() {
 
         <Section title="Recommendations">
           <ToggleRow
-            label="Daily picks push"
-            hint={signedIn ? 'Get one alert when your five picks are ready.' : 'Sign in to receive your five daily picks by push.'}
+            label="Daily picks"
+            hint={signedIn ? 'One alert when your five picks are ready.' : 'Sign in to get an alert for your picks.'}
             value={signedIn && settings.dailyRecommendationPush}
             onChange={(value) => { void updateDailyPush(value); }}
           />
         </Section>
 
-        <Section title="Quiet hours" hint="Push alerts respect this window.">
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+        <Section title="Quiet hours" hint="No push alerts arrive in this window.">
+          <ChipGroup>
             {QUIET_PRESETS.map((preset) => (
               <Chip
                 key={preset.label}
@@ -186,163 +184,50 @@ export default function NotificationSettingsScreen() {
                 }}
               />
             ))}
-            <Chip
-              label="Custom"
-              selected={customOpen}
-              onPress={() => setCustomOpen(true)}
-            />
-          </View>
+            <Chip label="Custom" selected={customOpen} onPress={() => setCustomOpen(true)} />
+          </ChipGroup>
 
           {customOpen ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.md }}>
-              <TimeField label="Start" value={customStart} onChange={setCustomStart} />
-              <Text variant="bodyMd" colour="onSurfaceVariant">
-                to
-              </Text>
-              <TimeField label="End" value={customEnd} onChange={setCustomEnd} />
-              <Pressable
-                onPress={applyCustom}
-                accessibilityRole="button"
-                accessibilityLabel="Apply custom quiet hours"
-                style={{ justifyContent: 'center', paddingHorizontal: spacing.sm }}
-              >
-                <Text variant="mono" colour={colors.primary} uppercase>
-                  Set
-                </Text>
-              </Pressable>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
+              <Field label="From" value={customStart} onChangeText={setCustomStart} {...TIME_INPUT} style={{ flex: 1 }} />
+              <Field label="To" value={customEnd} onChangeText={setCustomEnd} {...TIME_INPUT} style={{ flex: 1 }} />
+              <Button label="Set" variant="secondary" onPress={applyCustom} />
             </View>
           ) : null}
         </Section>
 
-        <Section title="Scheduled on this device">
-          <Text variant="bodyMd" colour="onSurfaceVariant">
+        <Section title="On this device">
+          <Text variant="body">
             {queued === 0
               ? 'No alerts queued.'
               : `${queued} ${queued === 1 ? 'alert' : 'alerts'} queued for the next seven days.`}
           </Text>
-          <Text variant="labelSm" colour="onSurfaceVariant" style={{ marginTop: spacing.xs }}>
-            Alerts are scheduled on this device so they still fire offline. Anything airing beyond
-            this window arrives as a push notification instead, so you are never told twice.
+          <Text variant="small" colour="onSurfaceVariant">
+            These fire even when you’re offline. Later episodes arrive as push alerts.
           </Text>
-
-          <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md }}>
+          <View style={{ flexDirection: 'row', gap: 10, paddingTop: 6 }}>
             <Button
               label="Refresh schedule"
               variant="secondary"
               loading={working}
               onPress={() => void resync()}
+              style={{ flex: 1 }}
             />
-            <Pressable
+            <Button
+              label="Clear alerts"
+              variant="secondary"
               onPress={() => {
                 void cancelAll();
                 setQueued(0);
                 toast.show('Alerts cleared');
               }}
-              accessibilityRole="button"
-              accessibilityLabel="Clear all scheduled alerts"
-              style={{ justifyContent: 'center', paddingHorizontal: spacing.md }}
-            >
-              <Text variant="mono" colour={colors.error} uppercase>
-                Clear
-              </Text>
-            </Pressable>
+              style={{ flex: 1 }}
+            />
           </View>
         </Section>
+        </Stagger>
       </ScrollView>
     </Screen>
-  );
-}
-
-function Section({
-  title,
-  hint,
-  children,
-}: {
-  title: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <View style={{ paddingHorizontal: spacing.gutter, marginTop: spacing.xl }}>
-      <Text variant="mono" colour="onSurfaceVariant" uppercase>
-        {title}
-      </Text>
-      {hint ? (
-        <Text variant="labelSm" colour="onSurfaceVariant" style={{ marginTop: 2 }}>
-          {hint}
-        </Text>
-      ) : null}
-      <View style={{ marginTop: spacing.md }}>{children}</View>
-    </View>
-  );
-}
-
-function TimeField({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const { colors } = useTheme();
-  return (
-    <Input
-      value={value}
-      onChangeText={onChange}
-      placeholder="HH:MM"
-      placeholderTextColor={colors.outline}
-      keyboardType="numbers-and-punctuation"
-      maxLength={5}
-      accessibilityLabel={`${label} time, 24-hour HH:MM`}
-      style={{
-        width: 76,
-        // minHeight, not height: at the largest OS font size a line of body
-        // text is taller than this box, and a fixed height clips it.
-        minHeight: 44,
-        paddingVertical: spacing.xs,
-        paddingHorizontal: spacing.sm,
-        borderRadius: radii.DEFAULT,
-        backgroundColor: colors.surfaceContainerHigh,
-        borderWidth: 1,
-        borderColor: hairline,
-        textAlign: 'center',
-      }}
-    />
-  );
-}
-
-function ToggleRow({
-  label,
-  hint,
-  value,
-  onChange,
-}: {
-  label: string;
-  hint?: string;
-  value: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  const { colors } = useTheme();
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm }}>
-      <View style={{ flex: 1, marginRight: spacing.md }}>
-        <Text variant="bodyMd">{label}</Text>
-        {hint ? (
-          <Text variant="labelSm" colour="onSurfaceVariant">
-            {hint}
-          </Text>
-        ) : null}
-      </View>
-      <Switch
-        value={value}
-        onValueChange={onChange}
-        accessibilityLabel={label}
-        trackColor={{ false: colors.surfaceContainerHighest, true: colors.primaryContainer }}
-        thumbColor={value ? colors.primary : colors.outline}
-      />
-    </View>
   );
 }
 

@@ -1,6 +1,5 @@
 import { kv } from '@/api/kv';
 import { cacheClear, withCache } from '@/api/cache';
-import { isRecoveryUrl } from '@/data/auth';
 import { isGuestUid } from '@/data/localStore';
 import { enqueueMany, pendingCount, readQueue, clearQueue } from '@/data/syncQueue';
 import { importFromJson, buildJsonExport } from '@/features/data/importExport';
@@ -167,6 +166,41 @@ describe('snapshot refresh', () => {
   });
 });
 
+describe('learning the episode count after logging', () => {
+  const learn = (over: Partial<LibraryEntry>, total = 12) => {
+    useLibraryStore.getState().hydrate('account-uid');
+    useLibraryStore.getState().restore(makeEntry(over));
+    useLibraryStore.getState().refreshSnapshot(21, { totalEpisodes: total });
+    return { entry: useLibraryStore.getState().entries['21'] };
+  };
+
+  it('brings 24 logged of a 12 episode show back to 12 and completes it', () => {
+    const { entry } = learn({ progress: 24 });
+    expect(entry).toMatchObject({ progress: 12, status: 'COMPLETED', snapshot: { totalEpisodes: 12 } });
+    expect(entry?.completedAt).not.toBeNull();
+    useLibraryStore.getState().increment(21, 5);
+    expect(useLibraryStore.getState().entries['21']?.progress).toBe(12);
+  });
+
+  it('repairs a count that is already past a known total', () => {
+    const known = { ...makeEntry().snapshot, totalEpisodes: 12 };
+    expect(learn({ progress: 24, snapshot: known }).entry?.progress).toBe(12);
+  });
+
+  it('completes a show logged exactly to the end, and counts a rewatch', () => {
+    expect(learn({ progress: 12 }).entry?.status).toBe('COMPLETED');
+    expect(learn({ progress: 12, status: 'REWATCHING' }).entry).toMatchObject({ status: 'COMPLETED', rewatches: 1 });
+  });
+
+  it('leaves everything else alone', () => {
+    expect(learn({ progress: 5 }).entry).toMatchObject({ progress: 5, status: 'WATCHING' });
+    expect(learn({ progress: 24, status: 'DROPPED' }).entry).toMatchObject({ progress: 12, status: 'DROPPED' });
+    expect(learn({ progress: 24, mediaType: 'MANGA' }).entry?.progress).toBe(24);
+    const known = { ...makeEntry().snapshot, totalEpisodes: 12 };
+    expect(learn({ progress: 12, snapshot: known }).entry?.status).toBe('WATCHING');
+  });
+});
+
 describe('withCache lets the fetcher choose a tier', () => {
   /*
    * getMedia used to re-stamp the key from inside the fetcher, which withCache
@@ -225,22 +259,5 @@ describe('JSON export round-trips (F-20/F-21)', () => {
 
     expect(importFromJson(payload).skipped).toBe(1);
     expect(Object.keys(useLibraryStore.getState().entries)).toHaveLength(0);
-  });
-});
-
-describe('password recovery links are recognised', () => {
-  /*
-   * A recovery link establishes a session like any other, so without this the
-   * user lands signed in and is never asked to set the new password they came
-   * to set.
-   */
-  it('detects the recovery type in the fragment and the query', () => {
-    expect(isRecoveryUrl('cliffhanger://auth-callback#type=recovery&access_token=a')).toBe(true);
-    expect(isRecoveryUrl('cliffhanger://auth-callback?type=recovery&code=a')).toBe(true);
-  });
-
-  it('leaves an ordinary sign-in link alone', () => {
-    expect(isRecoveryUrl('cliffhanger://auth-callback?code=abc')).toBe(false);
-    expect(isRecoveryUrl('not a url')).toBe(false);
   });
 });

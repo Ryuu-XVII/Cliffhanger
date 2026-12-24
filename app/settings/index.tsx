@@ -1,21 +1,32 @@
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { ScrollView, Switch, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { cacheClear } from '@/api/cache';
-import type { ScoreFormat, TitleLanguage } from '@/data/models';
+import type { ScoreFormat, ThemeId, TitleLanguage } from '@/data/models';
+import { revealTheme } from '@/fx/themeReveal';
+import { Stagger, useReducedMotion } from '@/motion';
 import { resetOnboarding } from '@/features/onboarding/state';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { toast } from '@/stores/toastStore';
-import { accents, hairline, radii, spacing, type AccentId } from '@/theme/tokens';
+import { accents, radii, spacing, type AccentId } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
-import { Input } from '@/ui/Input';
-import { Chip } from '@/ui/Chip';
+import { Button } from '@/ui/Button';
+import { Chip, ChipGroup } from '@/ui/Chip';
+import { Field } from '@/ui/Field';
 import { ScreenHeader } from '@/ui/Header';
 import { Screen } from '@/ui/Screen';
 import { Text } from '@/ui/Text';
 import { PressableScale } from '@/ui/PressableScale';
-import { Row } from '@/ui/Row';
+import { Row, ToggleRow } from '@/ui/Row';
+import { Section } from '@/ui/Section';
+
+/** 'obsidian' is the stored id for Night. */
+const THEMES: Array<[ThemeId, string]> = [
+  ['obsidian', 'Night'],
+  ['day', 'Day'],
+  ['oled', 'Black'],
+];
 
 const STREAMING_REGIONS: Array<[string, string]> = [
   ['ZA', 'South Africa'],
@@ -31,6 +42,7 @@ const STREAMING_REGIONS: Array<[string, string]> = [
 export default function SettingsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
+  const reduced = useReducedMotion();
   const settings = useSettingsStore((state) => state.settings);
   const update = useSettingsStore((state) => state.update);
 
@@ -42,16 +54,18 @@ export default function SettingsScreen() {
       <ScreenHeader title="Settings" showBack />
 
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl * 2 }}>
+        <Stagger>
         <Section
           title="Title language"
-          hint="Applied everywhere, notifications included."
+          hint="Used everywhere, alerts included."
+          first
         >
-          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+          <ChipGroup>
             {(
               [
-                ['romaji', 'Romaji'],
                 ['english', 'English'],
-                ['native', 'Native'],
+                ['romaji', 'Romaji'],
+                ['native', 'Japanese'],
               ] as Array<[TitleLanguage, string]>
             ).map(([value, label]) => (
               <Chip
@@ -61,11 +75,11 @@ export default function SettingsScreen() {
                 onPress={() => update({ titleLanguage: value })}
               />
             ))}
-          </View>
+          </ChipGroup>
         </Section>
 
-        <Section title="Score format" hint="Scores are stored the same way regardless.">
-          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+        <Section title="Score format">
+          <ChipGroup>
             {(
               [
                 ['POINT_10', '10 point'],
@@ -80,56 +94,50 @@ export default function SettingsScreen() {
                 onPress={() => update({ scoreFormat: value })}
               />
             ))}
-          </View>
+          </ChipGroup>
         </Section>
 
         <Section title="Theme">
-          <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
-            <Chip
-              label="Obsidian"
-              selected={settings.theme === 'obsidian'}
-              onPress={() => update({ theme: 'obsidian' })}
-            />
-            <Chip
-              label="OLED black"
-              selected={settings.theme === 'oled'}
-              onPress={() => update({ theme: 'oled' })}
-            />
-          </View>
-
-          <Text variant="mono" colour="onSurfaceVariant" uppercase style={{ marginBottom: spacing.sm }}>
-            Accent
-          </Text>
-          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-            {(Object.keys(accents) as AccentId[]).map((id) => (
-              <PressableScale
-                key={id}
-                onPress={() => update({ accent: id })}
-                scaleTo={0.9}
-                rotateTo={0}
-                accessibilityRole="radio"
-                accessibilityLabel={`${id} accent`}
-                accessibilityState={{ selected: settings.accent === id }}
-                style={{
-                  width: 44,
-                  // minHeight, not height: at the largest OS font size a line of body
-                // text is taller than this box, and a fixed height clips it.
-                minHeight: 44,
-                paddingVertical: spacing.xs,
-                  borderRadius: radii.full,
-                  backgroundColor: accents[id].primary,
-                  borderWidth: settings.accent === id ? 3 : 0,
-                  borderColor: colors.onSurface,
-                }}
-              />
+          <ChipGroup>
+            {THEMES.map(([id, label]) => (
+              <Chip key={id} label={label} selected={settings.theme === id} onPress={(event) => {
+                  if (settings.theme === id) return;
+                  const { pageX, pageY } = event.nativeEvent;
+                  void (reduced ? update({ theme: id }) : revealTheme(pageX, pageY, () => update({ theme: id })));
+                }} />
             ))}
+          </ChipGroup>
+          <Text variant="small" colour="onSurfaceVariant">Next episode colour</Text>
+          <View style={{ flexDirection: 'row', gap: 12 }} accessibilityRole="radiogroup">
+            {(Object.keys(accents) as AccentId[]).map((id) => {
+              const selected = settings.accent === id;
+              return (
+                <PressableScale
+                  key={id}
+                  onPress={() => update({ accent: id })}
+                  scaleTo={0.9}
+                  rotateTo={0}
+                  accessibilityRole="radio"
+                  accessibilityLabel={accents[id].label}
+                  accessibilityState={{ selected, checked: selected }}
+                  style={{
+                    margin: -3,
+                    borderWidth: 3,
+                    borderColor: selected ? colors.onSurface : 'transparent',
+                    borderRadius: radii.art + 3,
+                  }}
+                >
+                  <View style={{ width: 44, height: 44, borderRadius: radii.art, backgroundColor: accents[id].next }} />
+                </PressableScale>
+              );
+            })}
           </View>
         </Section>
 
         <Section title="Motion and feedback">
           <ToggleRow
             label="Reduce motion"
-            hint="Also honours your device accessibility setting."
+            hint="Also follows your device setting."
             value={settings.reduceMotion}
             onChange={(value) => update({ reduceMotion: value })}
           />
@@ -149,8 +157,8 @@ export default function SettingsScreen() {
           />
         </Section>
 
-        <Section title="Streaming region" hint="Orders streaming links on a title's page by what's likely available there.">
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.sm }}>
+        <Section title="Streaming region" hint="Puts links that work where you are first.">
+          <ChipGroup>
             {STREAMING_REGIONS.map(([code, label]) => (
               <Chip
                 key={code}
@@ -162,156 +170,83 @@ export default function SettingsScreen() {
                 }}
               />
             ))}
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-            <Input
+          </ChipGroup>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Field
               value={customRegion}
               onChangeText={(value) => setCustomRegion(value.toUpperCase())}
-              placeholder="Other ISO code, e.g. DE"
-              placeholderTextColor={colors.outline}
+              placeholder="Another country code, like DE"
               autoCapitalize="characters"
               autoCorrect={false}
               maxLength={2}
               accessibilityLabel="Custom streaming region code"
-              style={{
-                flex: 1,
-                height: 44,
-                paddingHorizontal: spacing.sm,
-                borderRadius: radii.DEFAULT,
-                backgroundColor: colors.surfaceContainerHigh,
-                borderWidth: 1,
-                borderColor: hairline,
-              }}
+              style={{ flex: 1 }}
             />
-            <PressableScale
+            <Button
+              label="Set"
+              variant="secondary"
+              disabled={customRegion.trim().length !== 2}
               onPress={() => {
-                if (customRegion.trim().length !== 2) {
-                  toast.error('Use a 2-letter ISO region code, like DE');
-                  return;
-                }
                 update({ streamingRegion: customRegion.trim() });
                 toast.success('Streaming region updated');
               }}
-              scaleTo={0.95}
-              accessibilityRole="button"
-              accessibilityLabel="Set custom streaming region"
-              style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}
-            >
-              <Text variant="mono" colour={colors.primary} uppercase>
-                Set
-              </Text>
-            </PressableScale>
+            />
           </View>
         </Section>
 
-        <Section title="More">
+        <Section title="More" gap={2}>
           <Row
-            icon="notifications-outline"
+            icon="bell"
             label="Notifications"
-            hint="Airing alerts, quiet hours"
+            hint="Airing alerts and quiet hours"
             onPress={() => router.push('/settings/notifications')}
           />
           <Row
-            icon="download-outline"
+            icon="swap"
             label="Import and export"
-            hint="JSON and MAL-compatible XML"
+            hint="JSON and MyAnimeList XML"
             onPress={() => router.push('/settings/data')}
           />
           <Row
-            icon="person-circle-outline"
+            icon="user"
             label="Account"
             hint="Sign in, linked services, deletion"
             onPress={() => router.push('/settings/account')}
           />
           <Row
-            icon="shield-checkmark-outline"
+            icon="shield"
             label="Privacy"
             hint="What we store, and what we never collect"
             onPress={() => router.push('/settings/privacy')}
           />
           <Row
-            icon="refresh-outline"
+            icon="refresh"
             label="Replay the intro"
+            hint="Shows next time you open the app"
             onPress={() => {
               resetOnboarding();
               toast.show('The intro will show next launch');
             }}
           />
           <Row
-            icon="trash-bin-outline"
+            icon="trash"
             label="Clear cache"
-            hint="Titles, seasons and search results only - your library is untouched"
+            hint="Your library is untouched"
             onPress={() => {
               cacheClear();
               toast.show('Cache cleared');
             }}
           />
           <Row
-            icon="information-circle-outline"
+            icon="info"
             label="About"
-            hint="Version, build"
+            hint="Version and credits"
             onPress={() => router.push('/settings/about')}
           />
         </Section>
+        </Stagger>
       </ScrollView>
     </Screen>
-  );
-}
-
-function Section({
-  title,
-  hint,
-  children,
-}: {
-  title: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <View style={{ paddingHorizontal: spacing.gutter, marginTop: spacing.xl }}>
-      <Text variant="mono" colour="onSurfaceVariant" uppercase>
-        {title}
-      </Text>
-      {hint ? (
-        <Text variant="labelSm" colour="onSurfaceVariant" style={{ marginTop: 2 }}>
-          {hint}
-        </Text>
-      ) : null}
-      <View style={{ marginTop: spacing.md }}>{children}</View>
-    </View>
-  );
-}
-
-function ToggleRow({
-  label,
-  hint,
-  value,
-  onChange,
-}: {
-  label: string;
-  hint?: string;
-  value: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  const { colors } = useTheme();
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm }}>
-      <View style={{ flex: 1, marginRight: spacing.md }}>
-        <Text variant="bodyMd">{label}</Text>
-        {hint ? (
-          <Text variant="labelSm" colour="onSurfaceVariant">
-            {hint}
-          </Text>
-        ) : null}
-      </View>
-      <Switch
-        value={value}
-        onValueChange={onChange}
-        accessibilityLabel={label}
-        trackColor={{ false: colors.surfaceContainerHighest, true: colors.primaryContainer }}
-        thumbColor={value ? colors.primary : colors.outline}
-      />
-    </View>
   );
 }
 

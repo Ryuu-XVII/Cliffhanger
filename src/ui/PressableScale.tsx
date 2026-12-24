@@ -25,7 +25,7 @@ export function PressableScale({ nativeFeedback, ...props }: PressableScaleProps
   return nativeFeedback ? <NativeFeedbackPressable {...props} /> : <AnimatedFeedbackPressable {...props} />;
 }
 
-const ripple = { color: 'rgba(241,233,218,0.14)', foreground: true };
+const ripple = { color: 'rgba(163,184,209,0.18)', foreground: true };
 const nativePressedStyle = { opacity: 0.94 };
 
 function NativeFeedbackPressable({

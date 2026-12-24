@@ -5,23 +5,23 @@ import type { SharedValue } from 'react-native-reanimated';
 
 import type { AniListMediaLite } from '@/api/anilist/types';
 import { getMedia } from '@/api/anilist';
+import { STATUS_LABELS } from '@/data/models';
 import { formatLabel } from '@/data/transforms';
 import { resolveTitle } from '@/data/titles';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { toast } from '@/stores/toastStore';
-import { aspect, radii, spacing } from '@/theme/tokens';
+import { aspect, radii } from '@/theme/tokens';
 import { Cover } from '@/ui/Cover';
 import { PressableScale } from '@/ui/PressableScale';
-import { ScoreBadge, StatusDot } from '@/ui/Indicators';
 import { Text } from '@/ui/Text';
 import { captureHero } from '@/features/title/hero';
 import { openQuickAddForMedia } from '@/features/catalogue/quickAdd';
 
 /**
- * The poster card used by Discover, Search and the season browser. Cover art is
- * the primary material, so the card frames it and adds only what a decision
- * needs: score, format, and whether it is already in the library.
+ * The poster used by Discover, Search and the season browser: art, title and
+ * one quiet line. Score and library status are spoken by screen readers and one
+ * tap away; on the art they only competed with it.
  */
 export interface MediaCardProps {
   media: AniListMediaLite | {
@@ -56,6 +56,9 @@ export const MediaCard = memo(function MediaCard({
   const title = resolveTitle(media.title, language);
   const height = width / aspect.cover;
   const score = 'averageScore' in media && media.averageScore ? (media.averageScore / 10).toFixed(1) : null;
+  const caption = 'caption' in media
+    ? media.caption
+    : [formatLabel(media.format), media.seasonYear ?? media.startDate?.year ?? null].filter(Boolean).join(', ');
   const { large, extraLarge } = media.coverImage ?? {};
   const coverUri = (thumbnail ? large ?? extraLarge : extraLarge ?? large) ?? null;
 
@@ -94,12 +97,12 @@ export const MediaCard = memo(function MediaCard({
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === 'longpress') quickAdd();
       }}
-      style={[{ width }, style ?? {}]}
-      radiusFrom={radii.lg}
+      style={[{ width, gap: 8 }, style ?? {}]}
+      radiusFrom={radii.art}
       nativeFeedback={thumbnail}
       haptic={!thumbnail}
       rotateTo={0}
-      accessibilityLabel={title}
+      accessibilityLabel={[title, caption, score ? `Score ${score}` : null, entry ? `In ${STATUS_LABELS[entry.status]}` : null].filter(Boolean).join('. ')}
       accessibilityHint={`Opens details for ${title}. Long press to change its list.`}
     >
       <View ref={coverRef} collapsable={false} style={{ width, height }}>
@@ -107,45 +110,21 @@ export const MediaCard = memo(function MediaCard({
           uri={coverUri}
           width={width}
           height={height}
-          radius={radii.lg}
+          radius={radii.art}
           scrollY={scrollY}
           itemOffset={itemOffset}
           thumbnail={thumbnail}
         />
-
-        {score ? (
-          <ScoreBadge score={score} compact style={{ position: 'absolute', top: spacing.sm, right: spacing.sm }} />
-        ) : null}
-
-        {entry ? (
-          <View
-            accessible
-            accessibilityLabel={'In your library'}
-            style={{
-              position: 'absolute',
-              top: spacing.sm,
-              left: spacing.sm,
-              padding: 5,
-              borderRadius: radii.full,
-              backgroundColor: 'rgba(14,13,11,0.65)',
-            }}
-          >
-            <StatusDot status={entry.status} size={7} />
-          </View>
-        ) : null}
       </View>
 
-      <Text variant="labelLg" numberOfLines={2} style={{ marginTop: spacing.sm, fontSize: 14 }}>
-        {title}
-      </Text>
-
-      {showMeta ? (
-        <Text variant="mono" uppercase colour="onSurfaceVariant" numberOfLines={1} style={{ marginTop: 4, fontSize: 10.5 }}>
-          {'caption' in media ? media.caption : [formatLabel(media.format), media.seasonYear ?? media.startDate?.year ?? null]
-            .filter(Boolean)
-            .join(' · ')}
-        </Text>
-      ) : null}
+      <View>
+        <Text variant="label" numberOfLines={2}>{title}</Text>
+        {showMeta && (entry || caption) ? (
+          <Text variant="small" colour="onSurfaceVariant" numberOfLines={1}>
+            {entry ? `In ${STATUS_LABELS[entry.status]}` : caption}
+          </Text>
+        ) : null}
+      </View>
     </PressableScale>
   );
 });

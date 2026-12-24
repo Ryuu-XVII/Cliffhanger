@@ -28,7 +28,7 @@ export default function PrivacyScreen() {
       <ScreenHeader title="Privacy" showBack />
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingBottom: spacing.xl * 2 }}>
-        <Text variant="labelSm" colour="onSurfaceVariant" style={{ marginBottom: spacing.lg }}>
+        <Text variant="small" colour="onSurfaceVariant" style={{ marginBottom: 10 }}>
           {`Last updated ${UPDATED}`}
         </Text>
 
@@ -88,9 +88,9 @@ export default function PrivacyScreen() {
 
         <Heading>Your rights</Heading>
         <Para>
-          You can export your entire library at any time as JSON or MAL-compatible XML from Settings
-          → Import and export. You can permanently delete your account and every server-side record
-          we hold from Settings → Account. Deletion is immediate and is not recoverable.
+          You can export your entire library at any time as JSON or MAL-compatible XML from Settings,
+          Import and export. You can permanently delete your account and every server-side record
+          we hold from Settings, Account. Deletion is immediate and is not recoverable.
         </Para>
         <Para>
           Under POPIA and the GDPR you may also request access to, correction of, or deletion of
@@ -124,7 +124,7 @@ export default function PrivacyScreen() {
 
 function Heading({ children }: { children: React.ReactNode }) {
   return (
-    <Text variant="mono" colour="onSurfaceVariant" uppercase style={{ marginTop: spacing.xl, marginBottom: spacing.sm }}>
+    <Text variant="section" accessibilityRole="header" style={{ marginTop: 28, marginBottom: 10 }}>
       {children}
     </Text>
   );
@@ -132,7 +132,7 @@ function Heading({ children }: { children: React.ReactNode }) {
 
 function Para({ children }: { children: React.ReactNode }) {
   return (
-    <Text variant="bodyMd" style={{ marginBottom: spacing.md, lineHeight: 22 }}>
+    <Text variant="body" style={{ marginBottom: 12 }}>
       {children}
     </Text>
   );

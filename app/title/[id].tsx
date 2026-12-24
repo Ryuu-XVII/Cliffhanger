@@ -1,17 +1,21 @@
-import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, useWindowDimensions, View, type LayoutRectangle } from 'react-native';
+import { useWindowDimensions, View, type LayoutRectangle } from 'react-native';
+import Animated, { interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAiringInfo, useMalStats, useMedia } from '@/api/hooks';
 import { mergeStreamingSources, streamingOptions } from '@/api/streaming';
+import { STATUS_LABELS, type ListStatus } from '@/data/models';
 import { formatScore } from '@/data/score';
 import { resolveAlternateTitle, resolveTitle } from '@/data/titles';
 import { airingLabel, formatLabel, toSnapshot } from '@/data/transforms';
-import { STATUS_LABELS, STATUS_ORDER, type ListStatus } from '@/data/models';
+import { openQuickAddForEntry, openQuickAddForMedia } from '@/features/catalogue/quickAdd';
+import { airsWhen, availableUnits, bulkAction, bulkLabel, loggable, nextEpisodeState } from '@/features/progress/nextEpisode';
+import { LogButton } from '@/features/progress/LogButton';
 import { useProgressActions } from '@/features/progress/useProgressActions';
 import { AiringPanel } from '@/features/title/components/AiringPanel';
-import { EpisodeList } from '@/features/title/components/EpisodeList';
+import { EpisodeGrid } from '@/features/title/components/EpisodeGrid';
 import {
   CharactersRail,
   RecommendationsRail,
@@ -21,24 +25,29 @@ import {
 } from '@/features/title/components/Rails';
 import { Synopsis } from '@/features/title/components/Synopsis';
 import { HeroCover } from '@/features/title/hero';
+import { RollingNumber } from '@/fx/RollingNumber';
+import { DepthLayer, FoilCard } from '@/fx/tilt';
+import { Enter, haptics, Stagger } from '@/motion';
 import { totalUnits, unitNoun, useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { toast } from '@/stores/toastStore';
-import { aspect, hairline, radii, spacing, withAlpha } from '@/theme/tokens';
+import { radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
-import { formatFuzzyDate } from '@/utils/time';
-import { Button } from '@/ui/Button';
-import { Chip } from '@/ui/Chip';
+import { Button, IconButton } from '@/ui/Button';
+import { Chip, ChipGroup } from '@/ui/Chip';
 import { Cover } from '@/ui/Cover';
-import { ScreenHeader } from '@/ui/Header';
-import { ProgressBar, ScoreBadge, StatusPill } from '@/ui/Indicators';
+import { ScreenHeader, SectionHeader } from '@/ui/Header';
+import { MetaRow } from '@/ui/Row';
 import { Screen } from '@/ui/Screen';
-import { Sheet } from '@/ui/Sheet';
 import { Skeleton } from '@/ui/Skeleton';
 import { ErrorState } from '@/ui/States';
-import { Scrim } from '@/ui/Surfaces';
-import { Glyph } from '@/ui/Icon';
 import { Text } from '@/ui/Text';
+import { formatFuzzyDate } from '@/utils/time';
+
+/** Banner and cover placement from the 390-wide Figma frame. */
+const BANNER_HEIGHT = 236;
+const COVER = { width: 130, height: 184, top: 146 };
+const MAX_THEMES = 4;
 
 /**
  * F-02. The screen renders from the library snapshot the instant it opens - so
@@ -51,15 +60,29 @@ export default function TitleDetailScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((event) => {
+    scrollY.value = event.contentOffset.y;
+  });
+  const focused = useIsFocused();
+  const bannerStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: Math.max(0, scrollY.value) * 0.45 },
+      { scale: 1 + Math.max(0, scrollY.value) / 900 },
+    ],
+  }));
+  const barStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [BANNER_HEIGHT - 110, BANNER_HEIGHT - 60], [0, 1], 'clamp'),
+  }));
 
   const settings = useSettingsStore((state) => state.settings);
   const entry = useLibraryStore((state) => state.entries[String(anilistId)] ?? null);
   const add = useLibraryStore((state) => state.add);
   const setStatus = useLibraryStore((state) => state.setStatus);
   const update = useLibraryStore((state) => state.update);
-  const remove = useLibraryStore((state) => state.remove);
   const refreshSnapshot = useLibraryStore((state) => state.refreshSnapshot);
-  const { logEpisode } = useProgressActions();
+  const { logEpisode, logMany } = useProgressActions();
 
   const media = useMedia(Number.isFinite(anilistId) ? anilistId : null);
   const mal = useMalStats(media.data?.idMal ?? entry?.malId ?? null);
@@ -82,7 +105,6 @@ export default function TitleDetailScreen() {
     refreshSnapshot(anilistId, toSnapshot(media.data));
   }, [entry, media.data, media.isPlaceholderData, anilistId, refreshSnapshot]);
 
-  const [statusOpen, setStatusOpen] = useState(false);
   const [heroRect, setHeroRect] = useState<LayoutRectangle | null>(null);
   const coverRef = useRef<View>(null);
 
@@ -123,8 +145,8 @@ export default function TitleDetailScreen() {
     null;
   const bannerUri = media.data?.bannerImage ?? entry?.snapshot.bannerImage ?? coverUri;
 
-  const total = entry ? totalUnits(entry) : (media.data?.episodes ?? null);
   const nextAiring = media.data?.nextAiringEpisode ?? null;
+  const isManga = (media.data?.type ?? entry?.mediaType) === 'MANGA';
 
   const streaming = useMemo(
     () =>
@@ -161,7 +183,6 @@ export default function TitleDetailScreen() {
         update(created.anilistId, { malId: media.data.idMal ?? null, snapshot: toSnapshot(media.data) });
         toast.show(`Added to ${STATUS_LABELS[status].toLowerCase()}`, 'success');
       }
-      setStatusOpen(false);
     },
     [media.data, entry, anilistId, add, setStatus, update],
   );
@@ -184,287 +205,278 @@ export default function TitleDetailScreen() {
     );
   }
 
-  const coverWidth = width * 0.32;
-  const coverHeight = coverWidth / aspect.cover;
+  const themes = (media.data?.tags ?? [])
+    .filter((tag) => !tag.isMediaSpoiler && !tag.isGeneralSpoiler)
+    .slice(0, MAX_THEMES)
+    .map((tag) => tag.name);
+  const facts: Array<[value: string, label: string]> = [];
+  if (media.data?.averageScore) facts.push([String(media.data.averageScore), 'AniList']);
+  if (entry && entry.score !== null) facts.push([formatScore(entry.score, settings.scoreFormat), 'Your score']);
+  const year = media.data?.seasonYear ?? media.data?.startDate?.year;
+  if (year) facts.push([String(year), 'Aired']);
+
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const next = entry
+    ? nextEpisodeState(
+        entry,
+        nextAiring ? { episode: nextAiring.episode, airingAt: nextAiring.airingAt } : undefined,
+        nowSeconds,
+      )
+    : null;
+
+  const total = entry
+    ? totalUnits(entry)
+    : (isManga ? media.data?.chapters : media.data?.episodes) ?? null;
+  const bulk = bulkAction(
+    entry?.progress ?? 0,
+    availableUnits({
+      status: media.data?.status ?? entry?.snapshot.airingStatus,
+      total,
+      nextEpisode: nextAiring?.episode,
+    }),
+    total,
+  );
+
+  function renderProgressAction() {
+    if (!entry || !next) return null;
+    if (next.kind === 'ready') {
+      return (
+        <LogButton
+          noun={unitNoun(entry)}
+          next={next.episode}
+          available={loggable(
+            entry,
+            nextAiring ? { episode: nextAiring.episode, airingAt: nextAiring.airingAt } : undefined,
+          )}
+          onLog={(count) => logEpisode(entry.anilistId, count)}
+          style={{ flex: 1 }}
+        />
+      );
+    }
+    return (
+      <Button
+        variant="secondary"
+        label={
+          next.kind === 'done'
+            ? 'All logged'
+            : `Airs ${airsWhen(next.airingAt, new Date(nowSeconds * 1000))}`
+        }
+        disabled
+        onPress={() => undefined}
+        style={{ flex: 1 }}
+      />
+    );
+  }
 
   return (
     <Screen motion="fade">
-      <ScreenHeader title="Series details" showBack />
-
-      <ScrollView
+      <Animated.ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: spacing.xl * 2 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
       >
-        <View style={{ height: width * 0.52 }}>
-          <Cover uri={bannerUri} radius={0} accessibilityLabel={`${title} banner`} />
-          {/* Derived from the theme: hardcoding the Obsidian background here
-              left a seam across the OLED theme, where the page behind is
-              black rather than #131314. */}
-          <Scrim
-            height="70%"
-            from={withAlpha(colors.background, 0)}
-            to={withAlpha(colors.background, 1)}
-          />
-        </View>
-
-        <View
-          style={{
-            flexDirection: 'row',
-            paddingHorizontal: spacing.gutter,
-            marginTop: -coverHeight * 0.42,
-          }}
-        >
-          <View ref={coverRef} collapsable={false} onLayout={measureHero}>
-            <Cover
-              uri={coverUri}
-              width={coverWidth}
-              height={coverHeight}
-              radius={radii.lg}
-              accessibilityLabel={`${title} cover art`}
-            />
+        <View style={{ height: COVER.top + COVER.height }}>
+          <View style={{ height: BANNER_HEIGHT, width, overflow: 'hidden' }}>
+            <Animated.View style={[{ height: BANNER_HEIGHT, width }, bannerStyle]}>
+              <DepthLayer active={focused}>
+                <Cover uri={bannerUri} radius={0} accessibilityLabel={`${title} banner`} />
+              </DepthLayer>
+            </Animated.View>
           </View>
-
-          <View style={{ flex: 1, marginLeft: spacing.md, justifyContent: 'flex-end' }}>
-            <Text variant="displayItalic" numberOfLines={3} style={{ fontSize: 28, lineHeight: 30 }}>
-              {title}
-            </Text>
-            {alternate ? (
-              <Text variant="bodySm" colour="onSurfaceVariant" numberOfLines={1} style={{ marginTop: 4 }}>
-                {alternate}
-              </Text>
-            ) : null}
-            <Text variant="mono" uppercase colour="secondary" style={{ marginTop: spacing.sm }}>
-              {[
-                formatLabel(media.data?.format ?? entry?.snapshot.format),
-                media.data?.seasonYear ?? media.data?.startDate?.year ?? null,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
+          {/* The ground-coloured edge lifts the cover off the banner. */}
+          <View style={{ position: 'absolute', left: spacing.gutter - 5, top: COVER.top - 5 }}>
+          <FoilCard width={COVER.width + 10} height={COVER.height + 10} radius={radii.lg + 5}>
+          <View
+            style={{
+              padding: 5,
+              borderRadius: radii.lg + 5,
+              backgroundColor: colors.background,
+            }}
+          >
+            <View ref={coverRef} collapsable={false} onLayout={measureHero}>
+              <Cover
+                uri={coverUri}
+                width={COVER.width}
+                height={COVER.height}
+                radius={radii.lg}
+                accessibilityLabel={`${title} cover art`}
+              />
+            </View>
+          </View>
+          </FoilCard>
+          </View>
+          <View style={{ position: 'absolute', left: 172, right: spacing.gutter, top: 258, flexDirection: 'row', gap: 22 }}>
+            {facts.map(([value, label], index) => (
+              <View key={label} accessible accessibilityLabel={`${label} ${value}`}>
+                {/^\d+(\.\d+)?$/.test(value)
+                  ? <RollingNumber variant="displaySm" value={value} delay={200 + index * 140} />
+                  : <Text variant="displaySm">{value}</Text>}
+                <Text variant="small" colour="onSurfaceVariant">{label}</Text>
+              </View>
+            ))}
           </View>
         </View>
 
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: spacing.sm,
-            paddingHorizontal: spacing.gutter,
-            marginTop: spacing.lg,
-          }}
-        >
-          {entry ? (
-            <Pressable
-              onPress={() => setStatusOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel={`Status: ${STATUS_LABELS[entry.status]}. Change it`}
-            >
-              <StatusPill status={entry.status} />
-            </Pressable>
-          ) : (
-            <Chip label={airingLabel(media.data?.status)} />
-          )}
-
-          {media.data?.averageScore ? (
-            <ScoreBadge score={(media.data.averageScore / 10).toFixed(1)} />
+        <View style={{ paddingHorizontal: spacing.gutter, paddingTop: 20, gap: 4 }}>
+          <Enter from="left" delay={140}>
+            <Text variant="display" accessibilityRole="header">{title}</Text>
+          </Enter>
+          {alternate ? (
+            <Text variant="body" colour="onSurfaceVariant" numberOfLines={2}>{alternate}</Text>
           ) : null}
-
-          {entry?.score !== null && entry?.score !== undefined ? (
-            <Chip
-              label={`You: ${formatScore(entry.score, settings.scoreFormat)}`}
-              tint={colors.secondary}
+          <View style={{ flexDirection: 'row', gap: 10, paddingTop: 14 }}>
+            {entry ? (
+              <>
+                {renderProgressAction()}
+                <Button
+                  variant="secondary"
+                  label={STATUS_LABELS[entry.status]}
+                  accessibilityHint="Changes the list this title is in"
+                  onPress={() => openQuickAddForEntry(entry)}
+                />
+              </>
+            ) : (
+              <>
+                <Button
+                  label={isManga ? 'Start reading' : 'Start watching'}
+                  onPress={() => addToLibrary('WATCHING')}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  variant="secondary"
+                  label={isManga ? 'Plan to read' : 'Plan to watch'}
+                  onPress={() => addToLibrary('PLANNING')}
+                />
+              </>
+            )}
+          </View>
+          {bulk ? (
+            <Button
+              variant="secondary"
+              icon="check"
+              label={bulkLabel(bulk, isManga)}
+              fullWidth
+              onPress={() => {
+                haptics.tick();
+                logMany(media.data ?? anilistId, bulk);
+              }}
+              style={{ marginTop: 6 }}
             />
           ) : null}
         </View>
 
         <AiringPanel nextAiring={nextAiring} info={airing.data} />
 
-        <View style={{ paddingHorizontal: spacing.gutter, marginTop: spacing.lg }}>
-          {entry ? (
-            <>
-              <Button
-                label={
-                  total !== null && entry.progress >= total
-                    ? `All ${unitNoun(entry, true)} logged`
-                    : `Update progress (${entry.mediaType === 'MANGA' ? 'Ch' : 'Ep'} ${entry.progress + 1})`
-                }
-                icon={<Glyph name="plus" size={22} color={colors.inverseOnSurface} strokeWidth={2.4} />}
-                disabled={total !== null && entry.progress >= total}
-                onPress={() => logEpisode(entry.anilistId)}
-                fullWidth
-                large
-              />
-
-              {total ? (
-                <View style={{ marginTop: spacing.md }}>
-                  <ProgressBar
-                    value={entry.progress / total}
-                    height={4}
-                    accessibilityLabel={
-                      `${Math.round((entry.progress / total) * 100)} percent watched`
-                    }
-                  />
-                  <Text variant="mono" uppercase colour="onSurfaceVariant" style={{ marginTop: spacing.sm }}>
-                    {`${entry.progress} of ${total} ${unitNoun(entry, true)}`}
-                  </Text>
-                </View>
-              ) : null}
-
-              <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md }}>
-                <Button
-                  label="Edit entry"
-                  variant="secondary"
-                  onPress={() =>
-                    router.push({ pathname: '/entry/[id]', params: { id: String(anilistId) } })
-                  }
-                />
-                <Button label="Change list" variant="secondary" onPress={() => setStatusOpen(true)} />
-              </View>
-            </>
-          ) : (
-            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-              <Button
-                label="Start watching"
-                icon={<Ionicons name="play" size={16} color={colors.inverseOnSurface} />}
-                large
-                onPress={() => addToLibrary('WATCHING')}
-              />
-              <Button label="Add to planning" variant="secondary" large onPress={() => addToLibrary('PLANNING')} />
-            </View>
-          )}
-        </View>
+        <EpisodeGrid
+          entry={entry}
+          totalEpisodes={
+            isManga
+              ? media.data?.chapters ?? entry?.snapshot.totalChapters ?? null
+              : media.data?.episodes ?? entry?.snapshot.totalEpisodes ?? null
+          }
+          schedule={media.data?.airingSchedule?.nodes}
+          mediaType={isManga ? 'MANGA' : 'ANIME'}
+          onRequireEntry={() => addToLibrary('WATCHING')}
+        />
 
         {media.isLoading && !media.data ? (
-          <View style={{ paddingHorizontal: spacing.gutter, marginTop: spacing.xl, gap: spacing.sm }}>
+          <View style={{ paddingHorizontal: spacing.gutter, marginTop: 30, gap: 8 }}>
             <Skeleton height={18} />
             <Skeleton height={18} />
             <Skeleton height={18} width="70%" />
           </View>
         ) : (
-          <>
-            <View style={{ marginTop: spacing.xl }}>
+          <Stagger delay={120} step={90}>
+            <View style={{ marginTop: 30, gap: 16 }}>
               <Synopsis description={media.data?.description} />
-            </View>
-
-            <View
-              style={{
-                flexDirection: 'row',
-                flexWrap: 'wrap',
-                gap: spacing.sm,
-                paddingHorizontal: spacing.gutter,
-                marginTop: spacing.md,
-              }}
-            >
-              {(media.data?.genres ?? entry?.snapshot.genres ?? []).slice(0, 5).map((genre) => (
-                <Chip key={genre} label={genre} compact />
-              ))}
-              {mainStudio ? <Chip label={mainStudio} compact tint={colors.tertiary} /> : null}
-              {(media.data?.tags ?? [])
-                .filter((tag) => !tag.isMediaSpoiler && !tag.isGeneralSpoiler)
-                .slice(0, 8)
-                .map((tag) => <Chip key={tag.id} label={tag.name} compact tint={colors.secondary} />)}
-            </View>
-
-            <View style={{ paddingHorizontal: spacing.gutter, marginTop: spacing.lg, gap: spacing.xs }}>
-              <MetaRow label="Aired" value={formatFuzzyDate(media.data?.startDate)} />
-              <MetaRow label="Status" value={airingLabel(media.data?.status)} />
-              <MetaRow
-                label="Episodes"
-                value={media.data?.episodes ? String(media.data.episodes) : 'Ongoing'}
-              />
-              {media.data?.duration ? (
-                <MetaRow label="Runtime" value={`${media.data.duration} min`} />
-              ) : null}
-              {mal.data?.score ? (
-                <MetaRow
-                  label="MyAnimeList"
-                  value={`${mal.data.score.toFixed(2)}${mal.data.rank ? `  ·  #${mal.data.rank}` : ''}`}
-                />
-              ) : null}
+              <ChipGroup style={{ paddingHorizontal: spacing.gutter }}>
+                {(media.data?.genres ?? entry?.snapshot.genres ?? []).slice(0, 5).map((genre) => (
+                  <Chip
+                    key={genre}
+                    label={genre}
+                    onPress={() => router.push({ pathname: '/season', params: { genre } })}
+                  />
+                ))}
+              </ChipGroup>
             </View>
 
             <StreamingRow options={streaming} />
 
-            <EpisodeList
-              entry={entry}
-              totalEpisodes={
-                media.data?.type === 'MANGA'
-                  ? media.data.chapters ?? entry?.snapshot.totalChapters ?? null
-                  : media.data?.episodes ?? entry?.snapshot.totalEpisodes ?? null
-              }
-              schedule={media.data?.airingSchedule?.nodes}
-              mediaType={media.data?.type ?? entry?.mediaType ?? 'ANIME'}
-              onRequireEntry={() => addToLibrary('WATCHING')}
-            />
+            <View style={{ paddingHorizontal: spacing.gutter, marginTop: 30, gap: 10 }}>
+              <SectionHeader title="Details" inset={false} />
+              <MetaRow label="Format" value={formatLabel(media.data?.format ?? entry?.snapshot.format)} />
+              {mainStudio ? <MetaRow label="Studio" value={mainStudio} /> : null}
+              <MetaRow label="Aired" value={formatFuzzyDate(media.data?.startDate)} />
+              <MetaRow label="Status" value={airingLabel(media.data?.status)} />
+              {media.data?.duration ? <MetaRow label="Runtime" value={`${media.data.duration} min`} /> : null}
+              {mal.data?.score ? (
+                <MetaRow
+                  label="MyAnimeList"
+                  value={`${mal.data.score.toFixed(2)}${mal.data.rank ? `, ranked ${mal.data.rank}` : ''}`}
+                />
+              ) : null}
+              {themes.length > 0 ? <MetaRow label="Themes" value={themes.join(', ')} /> : null}
+            </View>
 
             <CharactersRail edges={media.data?.characters?.edges} />
             <StaffRail edges={media.data?.staff?.edges} />
             <RelationsRail edges={media.data?.relations?.edges} />
             <RecommendationsRail items={recommendations} />
-
-            {entry ? (
-              <View style={{ paddingHorizontal: spacing.gutter, marginTop: spacing.xl }}>
-                <Button
-                  label="Remove from library"
-                  variant="danger"
-                  fullWidth
-                  onPress={() => {
-                    const removed = remove(anilistId);
-                    if (removed) {
-                      toast.undo(`Removed ${title}`, () => useLibraryStore.getState().restore(removed));
-                    }
-                  }}
-                />
-              </View>
-            ) : null}
-          </>
+          </Stagger>
         )}
-      </ScrollView>
+      </Animated.ScrollView>
+
+      {/* Fades in once the banner has gone, so nothing runs under the clock. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: 0,
+            height: insets.top + 6 + 44 + 10,
+            backgroundColor: colors.background,
+          },
+          barStyle,
+        ]}
+      />
+
+      {/* Fixed, so the way back is never scrolled off. */}
+      <View
+        pointerEvents="box-none"
+        style={{
+          position: 'absolute',
+          left: spacing.gutter,
+          right: spacing.gutter,
+          top: insets.top + 6,
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+        }}
+      >
+        <IconButton icon="back" accessibilityLabel="Go back" onPress={() => router.back()} />
+        {entry ? (
+          <IconButton
+            icon="more"
+            accessibilityLabel="Edit entry"
+            onPress={() => router.push({ pathname: '/entry/[id]', params: { id: String(anilistId) } })}
+          />
+        ) : media.data ? (
+          <IconButton icon="more" accessibilityLabel="Add to a list" onPress={() => openQuickAddForMedia(media.data!)} />
+        ) : null}
+      </View>
 
       {heroRect ? (
         <HeroCover
           anilistId={anilistId}
           uri={coverUri}
           target={heroRect}
+          radius={radii.lg}
           accessibilityLabel={title + ' cover art'}
         />
       ) : null}
-
-      <Sheet visible={statusOpen} onClose={() => setStatusOpen(false)} title="Move to list">
-        {STATUS_ORDER.map((status) => (
-          <Pressable
-            key={status}
-            onPress={() => addToLibrary(status)}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: entry?.status === status }}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              paddingVertical: spacing.md,
-              borderBottomWidth: 1,
-              borderBottomColor: hairline,
-            }}
-          >
-            <StatusPill status={status} />
-            <View style={{ flex: 1 }} />
-            {entry?.status === status ? (
-              <Ionicons name="checkmark" size={20} color={colors.primary} />
-            ) : null}
-          </Pressable>
-        ))}
-      </Sheet>
     </Screen>
-  );
-}
-
-function MetaRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-      <Text variant="mono" colour="onSurfaceVariant" uppercase>
-        {label}
-      </Text>
-      <Text variant="bodyMd">{value}</Text>
-    </View>
   );
 }
 

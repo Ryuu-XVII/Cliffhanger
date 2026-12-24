@@ -27,7 +27,7 @@ const heading = 'Your daily anime picks';
 const body = 'Five picks for what to watch now and what to look forward to.';
 const STALE_MS = 5 * 60 * 1000;
 
-export const availabilityLabels = { upcoming: 'Upcoming', airing: 'Airing now', released: 'Ready to watch' };
+export const availabilityLabels = { upcoming: 'Upcoming', airing: 'Airing now', released: 'Watch now' };
 
 export function useDailyDate(): string {
   const [day, setDay] = useState(dailyDate);

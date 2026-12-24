@@ -1,59 +1,48 @@
 import { useRouter } from 'expo-router';
 import React, { useCallback, useRef } from 'react';
-import { View, type ViewStyle } from 'react-native';
+import { View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
 import type { LibraryEntry } from '@/data/models';
 import { resolveTitle } from '@/data/titles';
 import { openQuickAddForEntry } from '@/features/catalogue/quickAdd';
-import { captureHero } from '@/features/title/hero';
+import type { NextEpisodeState } from '@/features/progress/nextEpisode';
 import { useProgressActions } from '@/features/progress/useProgressActions';
+import { captureHero } from '@/features/title/hero';
 import { totalUnits, unitNoun } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { aspect, radii, spacing } from '@/theme/tokens';
-import { useTheme } from '@/theme/ThemeProvider';
+import { aspect, radii } from '@/theme/tokens';
 import { Cover } from '@/ui/Cover';
 import { IncrementButton } from '@/ui/Incrementer';
-import { ProgressBar, STATUS_COLOURS, StatusDot } from '@/ui/Indicators';
+import { Ledge } from '@/ui/Ledge';
 import { PressableScale } from '@/ui/PressableScale';
 import { Text } from '@/ui/Text';
 
-/**
- * The library grid card from the mockup: a 2:3 wall of art, an episode badge
- * with the status dot, a progress hairline pinned to the bottom of the cover,
- * and the title and genres beneath.
- *
- * The +1 sits on the card itself so logging never requires a detour into the
- * detail screen (F-05).
- */
-export interface LibraryCardProps {
-  entry: LibraryEntry;
-  width: number;
-  scrollY?: SharedValue<number>;
-  itemOffset?: number;
-  showIncrement?: boolean;
-  style?: ViewStyle;
-}
-
+/** The "Covers" view: poster, count, ledge, with the plus on the art itself (F-05). */
 export function LibraryCard({
   entry,
+  state,
   width,
   scrollY,
   itemOffset,
-  showIncrement = true,
-  style,
-}: LibraryCardProps) {
+}: {
+  entry: LibraryEntry;
+  state: NextEpisodeState;
+  width: number;
+  scrollY?: SharedValue<number>;
+  itemOffset?: number;
+}) {
   const router = useRouter();
-  const { colors } = useTheme();
-  const language = useSettingsStore((state) => state.settings.titleLanguage);
+  const language = useSettingsStore((store) => store.settings.titleLanguage);
   const { logEpisode } = useProgressActions();
   const coverRef = useRef<View>(null);
 
   const title = resolveTitle(entry.snapshot.title, language);
   const total = totalUnits(entry);
-  const height = width / aspect.cover;
   const noun = unitNoun(entry);
-  const atEnd = total !== null && entry.progress >= total;
+  const height = width / aspect.cover;
+  const active = entry.status === 'WATCHING' || entry.status === 'REWATCHING';
+  const count = total ? `${entry.progress} of ${total}` : `${entry.progress} ${unitNoun(entry, entry.progress !== 1)}`;
 
   const open = useCallback(async () => {
     await captureHero(coverRef.current, entry.anilistId, entry.snapshot.coverImage);
@@ -67,20 +56,16 @@ export function LibraryCard({
       // a round trip through the detail screen.
       onLongPress={() => openQuickAddForEntry(entry)}
       delayLongPress={280}
-      /*
-       * A long press is invisible to a screen reader, so the same action is
-       * published as an accessibility action. Without this the quick sheet is
-       * simply unreachable with TalkBack or VoiceOver on.
-       */
+      // A long press is invisible to a screen reader, so publish it as an action.
       accessibilityActions={[{ name: 'longpress', label: 'Change list' }]}
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === 'longpress') openQuickAddForEntry(entry);
       }}
-      style={[{ width }, style ?? {}]}
+      style={{ width, gap: 10 }}
       radiusFrom={radii.lg}
       nativeFeedback
       haptic={false}
-      accessibilityLabel={`${title}, ${noun} ${entry.progress}${total ? ` of ${total}` : ''}`}
+      accessibilityLabel={`${title}, ${count}`}
       accessibilityHint={`Opens details for ${title}. Long press to change its list.`}
     >
       <View ref={coverRef} collapsable={false} style={{ width, height }}>
@@ -92,60 +77,19 @@ export function LibraryCard({
           scrollY={scrollY}
           itemOffset={itemOffset}
         />
-
-        <View
-          style={{
-            position: 'absolute',
-            top: spacing.sm,
-            left: spacing.sm,
-            flexDirection: 'row',
-            alignItems: 'center',
-            backgroundColor: 'rgba(14,13,11,0.68)',
-            borderRadius: radii.full,
-            paddingHorizontal: spacing.sm,
-            paddingVertical: 4,
-          }}
-        >
-          <StatusDot status={entry.status} size={7} />
-          <Text
-            variant="mono"
-            uppercase
-            colour={STATUS_COLOURS[entry.status]}
-            style={{ marginLeft: spacing.xs + 2 }}
-          >
-            {`${entry.mediaType === 'MANGA' ? 'Ch' : 'Ep'} ${entry.progress}`}
-          </Text>
-        </View>
-
-        {showIncrement ? (
+        {active && state.kind === 'ready' ? (
           <IncrementButton
-            size={36}
-            disabled={atEnd}
-            celebrate={!atEnd}
             onIncrement={() => logEpisode(entry.anilistId)}
-            accessibilityLabel={`Log one ${noun} of ${title}`}
-            style={{ position: 'absolute', right: spacing.sm, bottom: spacing.sm + 6 }}
-          />
-        ) : null}
-
-        {total ? (
-          <ProgressBar
-            value={entry.progress / total}
-            height={4}
-            tint={colors.primary}
-            trackColour="rgba(241,233,218,0.2)"
-            style={{ marginTop: spacing.sm }}
-            accessibilityLabel={`${Math.round((entry.progress / total) * 100)} percent watched`}
+            accessibilityLabel={`Log ${noun} ${state.episode} of ${title}`}
+            style={{ position: 'absolute', right: 8, bottom: 8 }}
           />
         ) : null}
       </View>
-
-      <Text variant="labelLg" numberOfLines={1} style={{ marginTop: spacing.sm, fontSize: 14 }}>
-        {title}
-      </Text>
-      <Text variant="mono" uppercase colour="onSurfaceVariant" numberOfLines={1} style={{ marginTop: 4, fontSize: 10.5 }}>
-        {entry.snapshot.genres.slice(0, 2).join(' · ') || '—'}
-      </Text>
+      <View style={{ gap: 2 }}>
+        <Text variant="label" numberOfLines={1}>{title}</Text>
+        <Text variant="small" colour="onSurfaceVariant" numberOfLines={1}>{count}</Text>
+      </View>
+      <Ledge progress={entry.progress} total={total} width={width} height={12} />
     </PressableScale>
   );
 }

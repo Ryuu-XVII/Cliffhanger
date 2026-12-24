@@ -12,14 +12,16 @@ import {
   shareExport,
   syncToAniList,
 } from '@/features/data/importExport';
+import { Stagger } from '@/motion';
 import { useAuthStore } from '@/stores/authStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { toast } from '@/stores/toastStore';
-import { radii, spacing } from '@/theme/tokens';
+import { spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { ScreenHeader } from '@/ui/Header';
 import { Row } from '@/ui/Row';
 import { Screen } from '@/ui/Screen';
+import { Section } from '@/ui/Section';
 import { Text } from '@/ui/Text';
 
 /**
@@ -62,32 +64,24 @@ export default function DataSettingsScreen() {
   };
 
   const spinner = (key: string) =>
-    busy === key ? <ActivityIndicator color={colors.primary} /> : undefined;
+    busy === key ? <ActivityIndicator color={colors.onSurface} /> : undefined;
 
   return (
     <Screen>
       <ScreenHeader title="Import and export" showBack />
 
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl * 2 }}>
-        <View
-          style={{
-            marginHorizontal: spacing.gutter,
-            padding: spacing.md,
-            borderRadius: radii.lg,
-            backgroundColor: colors.surfaceContainerLow,
-            borderWidth: 1,
-            borderColor: colors.surfaceContainerHighest,
-          }}
-        >
-          <Text variant="bodyMd">{`${entries.length} titles in your library`}</Text>
-          <Text variant="labelSm" colour="onSurfaceVariant" style={{ marginTop: 4 }}>
+        <Stagger>
+        <View style={{ paddingHorizontal: spacing.gutter, paddingTop: 4, gap: 4 }}>
+          <Text variant="section">{`${entries.length} ${entries.length === 1 ? 'title' : 'titles'} in your library`}</Text>
+          <Text variant="small" colour="onSurfaceVariant">
             Exports include progress, scores, notes, rewatches and dates.
           </Text>
         </View>
 
-        <Group title="Export">
+        <Section gap={2} title="Export">
           <Row
-            icon="code-download-outline"
+            icon="file"
             label="Export as JSON"
             hint="Everything, exactly as stored"
             trailing={spinner('json')}
@@ -103,7 +97,7 @@ export default function DataSettingsScreen() {
             }
           />
           <Row
-            icon="document-outline"
+            icon="file"
             label="Export as MAL XML"
             hint="Imports into MyAnimeList and most trackers"
             trailing={spinner('xml')}
@@ -118,11 +112,11 @@ export default function DataSettingsScreen() {
               })
             }
           />
-        </Group>
+        </Section>
 
-        <Group title="Import">
+        <Section gap={2} title="Import">
           <Row
-            icon="cloud-download-outline"
+            icon="cloud"
             label="Import from AniList"
             hint={
               linked.anilist
@@ -144,7 +138,7 @@ export default function DataSettingsScreen() {
             }
           />
           <Row
-            icon="sync-outline"
+            icon="refresh"
             label="Sync local changes to AniList"
             hint={
               busy === 'anilist-push' && progress
@@ -173,7 +167,7 @@ export default function DataSettingsScreen() {
             }
           />
           <Row
-            icon="folder-open-outline"
+            icon="file"
             label="Import a MAL XML file"
             hint="From a MyAnimeList export"
             trailing={spinner('mal')}
@@ -194,7 +188,7 @@ export default function DataSettingsScreen() {
             }
           />
           <Row
-            icon="refresh-outline"
+            icon="refresh"
             label="Restore a Cliffhanger backup"
             hint="From a JSON export made above"
             trailing={spinner('json-import')}
@@ -209,36 +203,19 @@ export default function DataSettingsScreen() {
               })
             }
           />
-        </Group>
+        </Section>
 
         <Text
-          variant="labelSm"
+          variant="small"
           colour="onSurfaceVariant"
           style={{ paddingHorizontal: spacing.gutter, marginTop: spacing.lg }}
         >
-          Imports are idempotent. Running the same import twice updates your entries in place; it
-          never creates duplicates, and a newer local edit is never overwritten by an older one.
+          Running the same import twice updates your entries in place. It never creates duplicates,
+          and an older import never overwrites a newer edit.
         </Text>
+        </Stagger>
       </ScrollView>
     </Screen>
-  );
-}
-
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <View style={{ marginTop: spacing.xl }}>
-      <Text
-        variant="mono"
-        colour="onSurfaceVariant"
-        uppercase
-        style={{ paddingHorizontal: spacing.gutter, marginBottom: spacing.sm }}
-      >
-        {title}
-      </Text>
-      <View style={{ marginHorizontal: spacing.gutter, borderRadius: radii.md, overflow: 'hidden' }}>
-        {children}
-      </View>
-    </View>
   );
 }
 

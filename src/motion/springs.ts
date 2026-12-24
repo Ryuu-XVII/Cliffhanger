@@ -14,6 +14,10 @@ export const spring = {
   pop: { damping: 11, stiffness: 340, mass: 0.7 } satisfies WithSpringConfig,
   /** Sheets, hero transitions — heavier, expensive-feeling. */
   weighty: { damping: 26, stiffness: 180, mass: 1.1 } satisfies WithSpringConfig,
+  /** Falls in and lands with a couple of bounces. */
+  drop: { damping: 12, stiffness: 190, mass: 0.9 } satisfies WithSpringConfig,
+  /** Swings on its corner: loose, slow to settle. */
+  swing: { damping: 5, stiffness: 70, mass: 1 } satisfies WithSpringConfig,
   /** Gesture-tracking release (pull to refresh, dismiss). */
   gentle: { damping: 30, stiffness: 140, mass: 1 } satisfies WithSpringConfig,
 } as const;

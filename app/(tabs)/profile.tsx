@@ -1,221 +1,200 @@
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import React, { useMemo } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
 import { supabaseConfigured } from '@/data/supabase';
-import { computeStats } from '@/features/stats/compute';
+import { isActiveEntry } from '@/data/models';
+import { formatScore } from '@/data/score';
+import { completionsByMonth, computeStats } from '@/features/stats/compute';
+import { BlockPile, MAX_PILE } from '@/fx/BlockPile';
+import { RollingNumber } from '@/fx/RollingNumber';
+import { useReducedMotion } from '@/motion';
 import { displayName, useAuthStore } from '@/stores/authStore';
 import { useLibraryStore } from '@/stores/libraryStore';
+import { useSettingsStore } from '@/stores/settingsStore';
 import { radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
-import { relativeTime } from '@/utils/time';
-import { Button } from '@/ui/Button';
-import { ScreenHeader } from '@/ui/Header';
+import { Button, IconButton } from '@/ui/Button';
+import { ScreenHeader, SectionHeader } from '@/ui/Header';
+import { BlockColumns } from '@/ui/Ledge';
+import { PullToRefresh } from '@/ui/PullToRefresh';
 import { Row } from '@/ui/Row';
-import { Screen, useTabBarClearance } from '@/ui/Screen';
+import { Screen, TAB_CONTENT_END } from '@/ui/Screen';
+import { Section } from '@/ui/Section';
 import { Text } from '@/ui/Text';
+import { relativeTime } from '@/utils/time';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Taller than this and the chart outgrows the screen, so a block stands for more. */
+const MAX_COLUMN = 8;
 
 /**
- * Profile is the hub for everything that is not a title: identity, the stats
- * summary, linked services, and the doors to settings and data management.
+ * The hub for everything that is not a title: what your watching adds up to,
+ * linked services, and the doors to settings and data.
  */
 export default function ProfileScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const clearance = useTabBarClearance();
-
   const isAnonymous = useAuthStore((state) => state.isAnonymous);
   const linked = useAuthStore((state) => state.linked);
   const name = useAuthStore(displayName);
-
   const entries = useLibraryStore((state) => state.entries);
+  const lists = useLibraryStore((state) => state.lists);
   const lastSyncedAt = useLibraryStore((state) => state.lastSyncedAt);
+  const sync = useLibraryStore((state) => state.sync);
   const pending = useLibraryStore((state) => state.pending);
+  const scoreFormat = useSettingsStore((state) => state.settings.scoreFormat);
 
   const stats = useMemo(() => computeStats(Object.values(entries)), [entries]);
+  const months = useMemo(
+    () => completionsByMonth(Object.values(entries), new Date().getFullYear()),
+    [entries],
+  );
+  const reduced = useReducedMotion();
+  // Finished ones are solid, what you're watching is yellow, the rest wait.
+  const pile = useMemo(
+    () => Object.values(entries)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, MAX_PILE)
+      .map((entry) => (isActiveEntry(entry) ? colors.next : entry.status === 'COMPLETED' ? colors.watched : colors.unwatched)),
+    [entries, colors],
+  );
+  const perBlock = Math.max(1, Math.ceil(Math.max(...months) / MAX_COLUMN));
+  const finished = months.reduce((sum, count) => sum + count, 0);
 
   function syncStatusLabel(): string {
     if (isAnonymous) {
-      return supabaseConfigured
-        ? 'Local library, not synced'
-        : 'Local library. Add Supabase config to sync.';
+      return supabaseConfigured ? 'Your library is on this device only' : 'Add Supabase config to sync';
     }
-    if (lastSyncedAt) return `Synced ${relativeTime(lastSyncedAt)}`;
-    return 'Not synced yet';
+    if (pending > 0) return `${pending} ${pending === 1 ? 'change' : 'changes'} waiting to sync`;
+    return lastSyncedAt ? `Synced ${relativeTime(lastSyncedAt)}` : 'Not synced yet';
   }
 
   return (
     <Screen motion="tab">
-      <ScreenHeader overline="Your corner" title="You" />
+      <ScreenHeader
+        title={name}
+        right={<IconButton icon="settings" accessibilityLabel="Settings" onPress={() => router.push('/settings')} />}
+      />
 
-      <ScrollView contentContainerStyle={{ paddingBottom: clearance }} showsVerticalScrollIndicator={false}>
-        <View
-          style={{
-            marginHorizontal: spacing.gutter,
-            padding: spacing.lg,
-            borderRadius: radii.lg,
-            backgroundColor: colors.surfaceContainerLow,
-            borderWidth: 1,
-            borderColor: colors.surfaceContainerHighest,
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <View
-              style={{
-                width: 56,
-                height: 56,
-                borderRadius: 28,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: colors.surfaceContainerHighest,
-              }}
-            >
-              <Text variant="headlineMd" colour={colors.primary}>
-                {name.slice(0, 1).toUpperCase()}
-              </Text>
-            </View>
-
-            <View style={{ flex: 1, marginLeft: spacing.md }}>
-              <Text variant="headlineSm" numberOfLines={1}>
-                {name}
-              </Text>
-              <Text variant="labelSm" colour="onSurfaceVariant">
-                {syncStatusLabel()}
-              </Text>
-            </View>
+      <PullToRefresh onRefresh={sync} contentContainerStyle={{ paddingBottom: TAB_CONTENT_END }} showsVerticalScrollIndicator={false}>
+        <View style={{ paddingHorizontal: spacing.gutter, paddingTop: 2, gap: 14 }}>
+          <Text variant="body">{timeSpent(stats.daysWatched)}</Text>
+          <View style={{ flexDirection: 'row', paddingTop: 6 }}>
+            <Total value={stats.totalEntries.toLocaleString('en-GB')} label="Titles" />
+            <Total value={stats.episodesWatched.toLocaleString('en-GB')} label="Episodes" />
+            <Total
+              value={stats.meanScore === null ? '–' : formatScore(stats.meanScore, scoreFormat)}
+              label="Average score"
+            />
           </View>
-
           {isAnonymous ? (
-            <Button
-              label="Sign in or create account"
-              onPress={() => router.push('/auth')}
-              fullWidth
-              style={{ marginTop: spacing.md }}
-            />
-          ) : null}
-
-          {pending > 0 ? (
-            <Text variant="labelSm" colour={colors.onHoldYellow} style={{ marginTop: spacing.sm }}>
-              {`${pending} ${pending === 1 ? 'change' : 'changes'} waiting to sync`}
-            </Text>
+            <Button label="Sign in or create account" onPress={() => router.push('/auth')} fullWidth />
           ) : null}
         </View>
 
-        <View style={{ flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.gutter, marginTop: spacing.md }}>
-          <StatTile label="Titles" value={String(stats.totalEntries)} />
-          <StatTile label="Episodes" value={String(stats.episodesWatched)} />
-          {stats.chaptersRead > 0 ? (
-            <StatTile label="Chapters" value={String(stats.chaptersRead)} />
-          ) : (
-            <StatTile
-              label="Days"
-              value={
-                stats.daysWatched >= 1 ? stats.daysWatched.toFixed(1) : stats.daysWatched.toFixed(2)
-              }
-            />
-          )}
-        </View>
+        {pile.length > 0 && !reduced ? (
+          <View style={{ paddingHorizontal: spacing.gutter, paddingTop: 32, gap: 14 }}>
+            <SectionHeader title="Your pile" hint="A block for every title. Tilt, poke or fling them." inset={false} />
+            <BlockPile colours={pile} label={`${pile.length} blocks, one for each title`} />
+          </View>
+        ) : null}
 
-        <Group title="Your library">
-          <Row
-            icon="stats-chart-outline"
-            label="Stats"
-            hint="Episodes, scores, genres"
-            onPress={() => router.push('/stats')}
+        <View style={{ paddingHorizontal: spacing.gutter, paddingTop: 32, gap: 14 }}>
+          <SectionHeader
+            title="Finished this year"
+            actionLabel="All stats"
+            onAction={() => router.push('/stats')}
+            inset={false}
           />
+          <View
+            style={{
+              gap: 14,
+              paddingHorizontal: 16,
+              paddingTop: 18,
+              paddingBottom: 14,
+              borderRadius: radii.xl,
+              backgroundColor: colors.surfaceContainerLow,
+            }}
+          >
+            {finished > 0 ? (
+              <BlockColumns
+                accessibilityLabel={`Titles finished by month. ${months
+                  .map((count, index) => (count > 0 ? `${MONTHS[index]} ${count}` : null))
+                  .filter(Boolean)
+                  .join(', ')}`}
+                columns={months.map((count, index) => ({
+                  key: MONTHS[index] as string,
+                  label: (MONTHS[index] as string).charAt(0),
+                  blocks: Math.ceil(count / perBlock),
+                  emphasised: index === new Date().getMonth(),
+                }))}
+              />
+            ) : null}
+            <Text variant="small" colour="onSurfaceVariant">
+              {finished === 0
+                ? 'Finish a title and it starts stacking up here.'
+                : perBlock === 1 ? 'Each block is one title.' : `Each block is ${perBlock} titles.`}
+            </Text>
+          </View>
+        </View>
+
+        <Section title="Your library" gap={4} style={{ paddingTop: 30 }}>
+          <Row icon="chart" label="Stats" hint="Episodes, scores and genres" onPress={() => router.push('/stats')} />
           <Row
-            icon="bookmarks-outline"
+            icon="list"
             label="Custom lists"
-            hint="Beyond the six standard lists"
+            hint={lists.length === 0 ? 'Group titles your own way' : `${lists.length} ${lists.length === 1 ? 'list' : 'lists'}`}
             onPress={() => router.push('/lists')}
           />
           <Row
-            icon="swap-horizontal-outline"
+            icon="swap"
             label="Import and export"
             hint="Take your data anywhere"
             onPress={() => router.push('/settings/data')}
           />
-        </Group>
+        </Section>
 
-        <Group title="Connections">
+        <Section title="App" gap={4} style={{ paddingTop: 22 }}>
           <Row
-            icon="link-outline"
+            icon="link"
             label="AniList"
             hint={linked.anilist ? `Linked as ${linked.anilist.userName}` : 'Not linked'}
             onPress={() => router.push('/settings/account')}
           />
           <Row
-            icon="notifications-outline"
+            icon="bell"
             label="Notifications"
             hint="Airing alerts and quiet hours"
             onPress={() => router.push('/settings/notifications')}
           />
-        </Group>
+          <Row icon="user" label="Account" hint={syncStatusLabel()} onPress={() => router.push('/settings/account')} />
+        </Section>
 
-        <Group title="App">
-          <Row
-            icon="settings-outline"
-            label="Settings"
-            hint="Titles, scores, theme, motion"
-            onPress={() => router.push('/settings')}
-          />
-          <Row
-            icon="person-circle-outline"
-            label="Account"
-            hint="Sign in, sign out, delete account"
-            onPress={() => router.push('/settings/account')}
-          />
-        </Group>
-
-        <Text
-          variant="labelSm"
-          colour="onSurfaceVariant"
-          align="center"
-          style={{ marginTop: spacing.xl }}
-        >
-          {`Cliffhanger ${Constants.expoConfig?.version ?? ''} · Data from AniList and MyAnimeList`}
+        <Text variant="small" colour="onSurfaceVariant" style={{ paddingHorizontal: spacing.gutter, paddingTop: 14 }}>
+          {`Data from AniList and MyAnimeList. Version ${Constants.expoConfig?.version ?? ''}`}
         </Text>
-      </ScrollView>
+      </PullToRefresh>
     </Screen>
   );
 }
 
-function StatTile({ label, value }: { label: string; value: string }) {
-  const { colors } = useTheme();
-  return (
-    <View
-      style={{
-        flex: 1,
-        padding: spacing.md,
-        borderRadius: radii.lg,
-        backgroundColor: colors.surfaceContainerLow,
-        borderWidth: 1,
-        borderColor: colors.surfaceContainerHighest,
-      }}
-    >
-      <Text variant="headlineMd">{value}</Text>
-      <Text variant="mono" colour="onSurfaceVariant" uppercase>
-        {label}
-      </Text>
-    </View>
-  );
+function timeSpent(days: number): string {
+  if (days <= 0) return 'Log an episode and your totals start here.';
+  if (days < 1) {
+    const hours = Math.max(1, Math.round(days * 24));
+    return `You’ve spent ${hours} ${hours === 1 ? 'hour' : 'hours'} watching anime so far.`;
+  }
+  const whole = Math.round(days);
+  return `You’ve spent ${whole} ${whole === 1 ? 'day' : 'days'} of your life watching anime.`;
 }
 
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
+function Total({ value, label }: { value: string; label: string }) {
   return (
-    <View style={{ marginTop: spacing.xl }}>
-      <Text
-        variant="mono"
-        colour="onSurfaceVariant"
-        uppercase
-        style={{ paddingHorizontal: spacing.gutter, marginBottom: spacing.sm }}
-      >
-        {title}
-      </Text>
-      <View style={{ marginHorizontal: spacing.gutter, borderRadius: radii.md, overflow: 'hidden' }}>
-        {children}
-      </View>
+    <View style={{ flex: 1 }} accessible accessibilityLabel={`${label} ${value}`}>
+      <RollingNumber variant="displayMd" value={value} />
+      <Text variant="small" colour="onSurfaceVariant">{label}</Text>
     </View>
   );
 }

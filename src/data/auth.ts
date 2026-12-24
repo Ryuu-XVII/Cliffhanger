@@ -6,6 +6,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { setAniListToken } from '@/api/anilist';
 import { kv, readJson, writeJson } from '@/api/kv';
+import { isAuthCallbackUrl } from '@/utils/deepLink';
 import { supabase } from './supabase';
 
 export const PUSH_TOKEN_KEY = 'notify:push-token';
@@ -141,53 +142,42 @@ export async function linkAniList(): Promise<string> {
   return token;
 }
 
-/**
- * True when an auth link is a password-recovery link rather than a plain
- * sign-in. Both establish a session, but recovery is only half a flow: without
- * this the user taps "reset my password", lands signed in, and is never asked
- * to set a new one - so the thing they came to do silently never happens.
- */
-export function isRecoveryUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    const hash = new URLSearchParams(parsed.hash.replace(/^#/, ''));
-    return parsed.searchParams.get('type') === 'recovery' || hash.get('type') === 'recovery';
-  } catch {
-    return false;
-  }
-}
+export type AuthLinkResult = 'none' | 'signed-in' | 'recovery';
+
+let lastExchange: { code: string; result: Promise<AuthLinkResult> } | null = null;
 
 /**
- * Turns a `cliffhanger://auth-callback` URL into an active Supabase session,
- * whichever of Supabase's two link shapes it carries: a PKCE `?code=`
- * (Google/Apple OAuth) or an implicit `#access_token=`/`refresh_token=`
- * (email confirmation, password recovery, magic links). Returns false for a
- * URL that carries neither, so a caller watching every incoming deep link -
- * not just ones from a browser session it opened itself - can ignore
- * anything unrelated to auth instead of surfacing a confusing error.
+ * Turns a `cliffhanger://auth-callback?code=` URL into an active session, and
+ * reports whether it came from a password reset, which still needs a new
+ * password. Returns 'none' for a URL without a code.
+ *
+ * Only PKCE codes are accepted. This used to accept `#access_token=` links too,
+ * so any web page could open one holding the attacker's own tokens: the app
+ * signed in to the attacker's account and uploaded the guest library to it. A
+ * code is useless without the verifier stored on the device that requested it.
  */
-export async function applyAuthUrl(url: string): Promise<boolean> {
-  const parsed = new URL(url);
-  const code = parsed.searchParams.get('code');
-  if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (error) throw error;
-    return true;
-  }
-  const hash = new URLSearchParams(parsed.hash.replace(/^#/, ''));
-  const accessToken = hash.get('access_token');
-  const refreshToken = hash.get('refresh_token');
-  if (!accessToken || !refreshToken) return false;
-  const { error } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+export function applyAuthUrl(url: string): Promise<AuthLinkResult> {
+  if (!isAuthCallbackUrl(url)) return Promise.resolve('none');
+  const query = url.split('#')[0]!.split('?')[1] ?? '';
+  const code = new URLSearchParams(query).get('code');
+  if (!code) return Promise.resolve('none');
+  // On Android the same redirect reaches both the OAuth caller and the global
+  // link listener. A code works once, so both share a single exchange.
+  if (lastExchange?.code !== code) lastExchange = { code, result: exchangeCode(code) };
+  return lastExchange.result;
+}
+
+async function exchangeCode(code: string): Promise<AuthLinkResult> {
+  const { data, error } = await supabase.auth.exchangeCodeForSession(code);
   if (error) throw error;
-  return true;
+  return (data as { redirectType?: string | null }).redirectType === 'recovery' ? 'recovery' : 'signed-in';
 }
 
 async function finishOAuth(url: string): Promise<void> {
   const result = await WebBrowser.openAuthSessionAsync(url, authCallbackUrl());
   if (result.type !== 'success') throw new Error('Sign-in was cancelled');
   const applied = await applyAuthUrl(result.url);
-  if (!applied) throw new Error('Sign-in returned no session');
+  if (applied === 'none') throw new Error('Sign-in returned no session');
 }
 export async function readAniListToken() { try { const token = await SecureStore.getItemAsync(ANILIST_TOKEN_KEY); const expiry = await SecureStore.getItemAsync(ANILIST_EXPIRY_KEY); if (expiry && Number(expiry) < Date.now()) { await clearAniListToken(); return null; } return token; } catch { return null; } }
 /**

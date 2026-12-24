@@ -1,6 +1,7 @@
 import {
   DEFAULT_SORT,
   EMPTY_FILTERS,
+  GROUP_DEFAULTS,
   SORTS,
   countActiveFilters,
   cycleTriState,
@@ -14,8 +15,10 @@ import {
   saveDraft,
   saveSearch,
   sortMatches,
+  summariseGroup,
   toSearchOptions,
   triStateOf,
+  type FilterGroup,
   type SearchFilters,
 } from '@/features/search/filters';
 
@@ -275,5 +278,41 @@ describe('persistence', () => {
     expect(listed[0]?.filters.genres).toEqual(['Mecha']);
 
     expect(deleteSavedSearch(listed[0]!.id)).toHaveLength(0);
+  });
+});
+
+describe('filter rows', () => {
+  it('says nothing for an untouched group, and names the default sort', () => {
+    const groups = Object.keys(GROUP_DEFAULTS) as FilterGroup[];
+    for (const group of groups.filter((item) => item !== 'sort')) {
+      expect(summariseGroup(EMPTY_FILTERS, group)).toBeNull();
+    }
+    expect(summariseGroup(EMPTY_FILTERS, 'sort')).toBe('Best match');
+  });
+
+  it('sums up what is set in plain words', () => {
+    const filters: SearchFilters = {
+      ...EMPTY_FILTERS,
+      genres: ['Fantasy'],
+      excludedGenres: ['Horror'],
+      season: 'WINTER',
+      yearFrom: 2020,
+      minEpisodes: 1,
+      maxEpisodes: 12,
+      maxDuration: 25,
+      sources: ['MANGA'],
+      countryOfOrigin: 'JP',
+    };
+    expect(summariseGroup(filters, 'genres')).toBe('Fantasy, not Horror');
+    expect(summariseGroup(filters, 'date')).toBe('Winter, 2020 onward');
+    expect(summariseGroup(filters, 'length')).toBe('1-12 episodes, under 25 min');
+    expect(summariseGroup(filters, 'origin')).toBe('Manga, Japan');
+  });
+
+  it('resets every group back to an empty filter set', () => {
+    const reset = Object.values(GROUP_DEFAULTS).reduce((all, group) => ({ ...all, ...group }), {});
+    expect({ ...EMPTY_FILTERS, ...reset }).toEqual(EMPTY_FILTERS);
+    // Every field except the anime/manga switch belongs to some row.
+    expect(Object.keys(reset).sort()).toEqual(Object.keys(EMPTY_FILTERS).filter((key) => key !== 'type').sort());
   });
 });

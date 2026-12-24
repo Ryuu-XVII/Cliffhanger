@@ -1,15 +1,13 @@
-import { accents, oledPalette, palette } from '@/theme/tokens';
+import { accents, dayPalette, oledPalette, palette } from '@/theme/tokens';
 
 /**
  * WCAG contrast for the colour pairs the app actually renders.
  *
- * The palette claims AA contrast; this is what makes that claim checkable. It
- * also caught a real defect: the accents overrode `primaryContainer` but not
- * `onPrimaryContainer`, so picking Sunset painted a chip orange and wrote its
- * label in the amethyst theme's dark purple.
+ * The palette claims AA contrast; this is what makes that claim checkable, for
+ * every theme and every "next episode" colour somebody can pick.
  *
  * Thresholds are WCAG 2.1: 4.5:1 for normal text, 3:1 for large or bold text
- * and for non-text UI such as borders and status dots.
+ * and for non-text UI.
  */
 
 const AA_TEXT = 4.5;
@@ -38,19 +36,17 @@ describe('contrast helper', () => {
 });
 
 describe.each([
-  ['obsidian', palette],
-  ['oled', oledPalette],
+  ['night', palette],
+  ['day', dayPalette],
+  ['black', oledPalette],
 ])('%s theme', (_name, theme) => {
-  const surfaces = [
-    theme.background,
-    theme.surfaceContainerLow,
-    theme.surfaceContainerHigh,
-  ];
+  const surfaces = [theme.background, theme.surfaceContainerLow, theme.surfaceContainerHigh];
 
-  it('reads body text on every surface it can sit on', () => {
+  it('reads body, quiet and warning text on every surface it can sit on', () => {
     for (const surface of surfaces) {
       expect(contrast(theme.onSurface, surface)).toBeGreaterThanOrEqual(AA_TEXT);
       expect(contrast(theme.onSurfaceVariant, surface)).toBeGreaterThanOrEqual(AA_TEXT);
+      expect(contrast(theme.error, surface)).toBeGreaterThanOrEqual(AA_TEXT);
     }
   });
 
@@ -60,50 +56,23 @@ describe.each([
     }
   });
 
-  it('keeps status colours distinguishable as non-text marks', () => {
-    for (const surface of surfaces) {
-      for (const status of [theme.watchingGreen, theme.planningBlue, theme.onHoldYellow]) {
-        expect(contrast(status, surface)).toBeGreaterThanOrEqual(AA_NON_TEXT);
-      }
-    }
+  it('reads filled buttons, selected chips and watched episode numbers', () => {
+    expect(contrast(theme.onPrimary, theme.primary)).toBeGreaterThanOrEqual(AA_TEXT);
+    expect(contrast(theme.onPrimary, theme.watched)).toBeGreaterThanOrEqual(AA_TEXT);
+  });
+
+  it('separates watched episodes from the ones still to come', () => {
+    expect(contrast(theme.watched, theme.unwatched)).toBeGreaterThanOrEqual(AA_NON_TEXT);
   });
 });
 
-describe.each(Object.entries(accents))('%s accent', (_name, accent) => {
-  it('reads as accent text on the page', () => {
-    expect(contrast(accent.primary, palette.background)).toBeGreaterThanOrEqual(AA_TEXT);
-    expect(contrast(accent.primary, oledPalette.background)).toBeGreaterThanOrEqual(AA_TEXT);
+describe.each(Object.entries(accents))('%s next-episode colour', (_name, accent) => {
+  it('reads the log button and the hanging episode number', () => {
+    expect(contrast(accent.onNext, accent.next)).toBeGreaterThanOrEqual(AA_TEXT);
   });
 
-  it('reads a filled button label', () => {
-    expect(contrast(accent.onPrimary, accent.primary)).toBeGreaterThanOrEqual(AA_TEXT);
-  });
-
-  /*
-   * The one that was broken. A selected chip paints itself `primaryContainer`
-   * and writes on it with `onPrimaryContainer`; when accents did not override
-   * the latter it came from whichever theme happened to define it.
-   */
-  it('reads a selected chip label in its own hue', () => {
-    expect(contrast(accent.onPrimaryContainer, accent.primaryContainer)).toBeGreaterThanOrEqual(
-      AA_TEXT,
-    );
-  });
-});
-
-describe('badges that sit on a container colour', () => {
-  it('reads the airing day badge in both of its states', () => {
-    expect(contrast(palette.onTertiaryContainer, palette.tertiaryContainer)).toBeGreaterThanOrEqual(
-      AA_TEXT,
-    );
-    expect(
-      contrast(palette.onSecondaryContainer, palette.secondaryContainer),
-    ).toBeGreaterThanOrEqual(AA_TEXT);
-  });
-
-  it('reads a negated search filter pill', () => {
-    expect(contrast(palette.onErrorContainer, palette.errorContainer)).toBeGreaterThanOrEqual(
-      AA_TEXT,
-    );
+  it('stands out from the page in the dark themes', () => {
+    expect(contrast(accent.next, palette.background)).toBeGreaterThanOrEqual(AA_NON_TEXT);
+    expect(contrast(accent.next, oledPalette.background)).toBeGreaterThanOrEqual(AA_NON_TEXT);
   });
 });

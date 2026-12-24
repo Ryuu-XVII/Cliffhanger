@@ -1,198 +1,166 @@
-import React from 'react';
-import { StyleSheet, View, type ViewStyle } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { StyleSheet, View, type GestureResponderEvent, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 
-import { hairline, radii, spacing } from '@/theme/tokens';
+import { spring, useReducedMotion } from '@/motion';
+
+import { radii } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { Glyph } from './Icon';
 import { PressableScale } from './PressableScale';
 import { Text } from './Text';
 
-function chipPadding(compact: boolean) {
-  return {
-    paddingVertical: compact ? spacing.xs : spacing.sm,
-    paddingHorizontal: compact ? spacing.sm + 2 : spacing.md,
-  };
-}
-
 export interface ChipProps {
   label: string;
-  onPress?: () => void;
+  onPress?: (event: GestureResponderEvent) => void;
   selected?: boolean;
-  /** Tonal accent, e.g. a status colour. */
-  tint?: string;
-  compact?: boolean;
+  /** Quiet trailing count, e.g. Watching 7. */
+  count?: number;
+  /** Sits on a sheet rather than the page, so it needs the darker step. */
+  onSheet?: boolean;
+  /** Shows a cross: tapping removes the thing the chip stands for. */
+  removable?: boolean;
+  /** Struck through: this filter excludes rather than includes. */
+  negated?: boolean;
   style?: ViewStyle;
   accessibilityLabel?: string;
+  accessibilityHint?: string;
+  accessibilityRole?: 'button' | 'tab' | 'radio';
   haptic?: boolean;
   nativeFeedback?: boolean;
 }
 
-/**
- * Pill-shaped, low-contrast tonal background (DESIGN.md, Chips). Genres and
- * filters use these; they must never compete with cover art.
- */
+/** One chip for every choice in the app: filters, tabs, genres, settings. */
 export function Chip({
   label,
   onPress,
   selected = false,
-  tint,
-  compact = false,
+  count,
+  onSheet = false,
+  removable = false,
+  negated = false,
   style,
   accessibilityLabel,
+  accessibilityHint,
+  accessibilityRole = 'button',
   haptic,
   nativeFeedback,
 }: ChipProps) {
   const { colors } = useTheme();
 
-  function resolveForeground(): string {
-    if (!selected) return tint ?? colors.onSurfaceVariant;
-    if (tint) return colors.onSurface;
-    return colors.inverseOnSurface;
-  }
-
   const background = selected
-    ? (tint ?? colors.inverseSurface)
-    : colors.surfaceContainerHigh;
-  const foreground = resolveForeground();
+    ? colors.primary
+    : onSheet ? colors.surfaceContainerHigh : colors.surfaceContainerLow;
+  const quiet = selected ? colors.onPrimary : colors.onSurfaceVariant;
+  const foreground = selected ? colors.onPrimary : negated ? colors.error : colors.onSurface;
 
-  const body = (
-    <View
-      style={[
-        styles.chip,
-        {
-          backgroundColor: background,
-          borderColor: selected ? 'transparent' : hairline,
-          ...chipPadding(compact),
-        },
-        style ?? {},
-      ]}
-    >
-      <Text variant={compact ? 'labelSm' : 'labelLg'} colour={foreground}>
+  const box = [styles.chip, { backgroundColor: background }, style ?? {}];
+  const content = (
+    <>
+      <Text
+        variant="label"
+        colour={foreground}
+        style={negated ? { textDecorationLine: 'line-through' } : undefined}
+      >
         {label}
       </Text>
-    </View>
+      {count !== undefined ? <Text variant="label" colour={quiet}>{count}</Text> : null}
+      {removable ? <Glyph name="close" size={14} color={quiet} /> : null}
+    </>
   );
+
+  // Being chosen gives a chip a kick; it does not play for one that starts chosen.
+  const reduced = useReducedMotion();
+  const pop = useSharedValue(0);
+  const wasSelected = useRef(selected);
+  useEffect(() => {
+    if (selected && !wasSelected.current && !reduced) {
+      pop.value = withSequence(withTiming(1, { duration: 70 }), withSpring(0, spring.pop));
+    }
+    wasSelected.current = selected;
+  }, [selected, reduced, pop]);
+  const popped = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 + pop.value * 0.14 }, { rotate: `${pop.value * -4}deg` }],
+  }));
 
   if (!onPress) {
     return (
-      <View accessible accessibilityLabel={accessibilityLabel ?? label}>
-        {body}
+      <View accessible accessibilityLabel={accessibilityLabel ?? label} style={box}>
+        {content}
       </View>
     );
   }
 
   return (
+    <Animated.View style={popped}>
     <PressableScale
       onPress={onPress}
       haptic={haptic}
       nativeFeedback={nativeFeedback}
+      radiusFrom={radii.md}
       scaleTo={0.94}
       rotateTo={0}
-      accessibilityRole="button"
+      hitSlop={2}
+      accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityHint={accessibilityHint}
       accessibilityState={{ selected }}
-      style={{ borderRadius: radii.full }}
+      style={box}
     >
-      {body}
+      {content}
     </PressableScale>
+    </Animated.View>
   );
+}
+
+/** Wrapping row of chips - the only way chips are ever laid out in a block. */
+export function ChipGroup({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
+  return <View style={[styles.group, style ?? {}]}>{children}</View>;
 }
 
 export type TriChipState = 'neutral' | 'included' | 'excluded';
 
-/**
- * A chip that cycles neutral -> included -> excluded on tap.
- *
- * Filters like genres and tags need both "must have" and "must not have", and
- * two parallel lists of the same 400 values would double an already long
- * screen. Exclusion reads as a struck-through label on an error-tinted pill so
- * it is never mistaken for a selection.
- */
+/** Neutral, included, excluded: how genres and tags are filtered. */
 export function TriChip({
   label,
   state,
   onPress,
-  compact = true,
-  style,
+  onSheet,
 }: {
   label: string;
   state: TriChipState;
   onPress: () => void;
-  compact?: boolean;
-  style?: ViewStyle;
+  onSheet?: boolean;
 }) {
-  const { colors } = useTheme();
-
-  const backgrounds: Record<TriChipState, string> = {
-    neutral: colors.surfaceContainerHigh,
-    included: colors.inverseSurface,
-    excluded: colors.errorContainer,
-  };
-  const foregrounds: Record<TriChipState, string> = {
-    neutral: colors.onSurfaceVariant,
-    included: colors.inverseOnSurface,
-    excluded: colors.onErrorContainer,
-  };
-  const stateSuffixes: Record<TriChipState, string> = {
-    neutral: '',
-    included: ', included',
-    excluded: ', excluded',
-  };
-  const hints: Record<TriChipState, string> = {
+  const suffix = { neutral: '', included: ', included', excluded: ', excluded' }[state];
+  const hint = {
     neutral: 'Tap to include',
     included: 'Tap to exclude',
     excluded: 'Tap to clear',
-  };
-
-  const background = backgrounds[state];
-  const foreground = foregrounds[state];
+  }[state];
 
   return (
-    <PressableScale
+    <Chip
+      label={label}
+      selected={state === 'included'}
+      negated={state === 'excluded'}
+      onSheet={onSheet}
       onPress={onPress}
-      scaleTo={0.94}
-      rotateTo={0}
-      accessibilityRole="button"
-      accessibilityLabel={`${label}${stateSuffixes[state]}`}
-      accessibilityHint={hints[state]}
-      accessibilityState={{ selected: state !== 'neutral' }}
-      style={{ borderRadius: radii.full }}
-    >
-      <View
-        style={[
-          styles.chip,
-          {
-            backgroundColor: background,
-            borderColor: state === 'neutral' ? hairline : 'transparent',
-            ...chipPadding(compact),
-            flexDirection: 'row',
-            alignItems: 'center',
-          },
-          style ?? {},
-        ]}
-      >
-        {state === 'excluded' ? (
-          <Text variant={compact ? 'labelSm' : 'labelLg'} colour={foreground} style={{ marginRight: 3 }}>
-            −
-          </Text>
-        ) : null}
-        <Text
-          variant={compact ? 'labelSm' : 'labelLg'}
-          colour={foreground}
-          style={state === 'excluded' ? { textDecorationLine: 'line-through' } : undefined}
-        >
-          {label}
-        </Text>
-      </View>
-    </PressableScale>
+      accessibilityLabel={`${label}${suffix}`}
+      accessibilityHint={hint}
+    />
   );
 }
 
 const styles = StyleSheet.create({
   chip: {
-    borderRadius: radii.full,
-    borderWidth: StyleSheet.hairlineWidth,
-    minHeight: 32,
-    justifyContent: 'center',
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: radii.md,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
   },
+  group: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

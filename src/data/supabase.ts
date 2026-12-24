@@ -1,5 +1,8 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import './webCrypto';
+
 import { createClient } from '@supabase/supabase-js';
+
+import { sessionStorage } from './sessionStorage';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? '';
 const key =
@@ -11,7 +14,10 @@ export const supabaseConfigured = Boolean(url && key);
 
 export const supabase = createClient(url || 'https://placeholder.supabase.co', key || 'placeholder', {
   auth: {
-    storage: AsyncStorage,
+    storage: sessionStorage,
+    // Links then carry a one-time code that only the device that asked can redeem,
+    // instead of the session itself.
+    flowType: 'pkce',
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,

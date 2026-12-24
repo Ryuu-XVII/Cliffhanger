@@ -1,108 +1,80 @@
 import { useRouter } from 'expo-router';
-import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import type { AiringScheduleItem } from '@/api/anilist';
 import { resolveTitle } from '@/data/titles';
+import { useReducedMotion } from '@/motion';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { countdownPillLabel, formatClock } from '@/utils/time';
 import { useTheme } from '@/theme/ThemeProvider';
-import { Cover } from '@/ui/Cover';
-import { PressableScale } from '@/ui/PressableScale';
+import { airingCountdown, formatClock } from '@/utils/time';
 import { Text } from '@/ui/Text';
 
+/** Rings out like a signal beside the next broadcast. */
+function LiveDot() {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const ring = useSharedValue(0);
+  useEffect(() => {
+    if (reduced) return;
+    ring.value = withRepeat(withTiming(1, { duration: 1600, easing: Easing.out(Easing.quad) }), -1);
+    return () => cancelAnimation(ring);
+  }, [reduced, ring]);
+  const animated = useAnimatedStyle(() => ({ opacity: 0.7 * (1 - ring.value), transform: [{ scale: 1 + ring.value * 2.2 }] }));
+  const dot = { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.error } as const;
+  return (
+    <View style={dot}>
+      {reduced ? null : <Animated.View style={[StyleSheet.absoluteFill, dot, animated]} />}
+    </View>
+  );
+}
+
 /**
- * F-14 - one line of the "Airing tonight" schedule: broadcast time, art, the
- * episode against where you are, and a countdown pill. The next episode to air
- * is lit in the signal colour; the rest stay quiet. The parent passes `now`,
- * ticking once a minute - §9 forbids a continuously running animation on Home.
+ * F-14 - one broadcast: time, title, episode, and how long until it airs. The
+ * parent passes `now`, ticking once a minute.
  */
 export function AiringRow({
   item,
-  progress,
   isNext,
-  isLast,
   now,
 }: {
   item: AiringScheduleItem;
-  /** Units the user has logged for this title, when tracked. */
-  progress?: number;
+  /** The very next broadcast is the only one lit. */
   isNext: boolean;
-  isLast: boolean;
   now: Date;
 }) {
   const router = useRouter();
-  const { colors } = useTheme();
   const language = useSettingsStore((state) => state.settings.titleLanguage);
 
   const media = item.media;
   if (!media) return null;
 
   const title = resolveTitle(media.title, language);
-  const pill = countdownPillLabel(item.airingAt, now);
   const clock = formatClock(item.airingAt);
-  const meta =
-    progress !== undefined
-      ? `Ep ${item.episode} · you're on ${progress}`
-      : `Ep ${item.episode}`;
+  const countdown = airingCountdown(item.airingAt, now);
 
   return (
-    <PressableScale
+    <Pressable
       onPress={() => router.push({ pathname: '/title/[id]', params: { id: String(media.id) } })}
-      nativeFeedback
-      haptic={false}
-      radiusFrom={0}
-      accessibilityLabel={`${title}, episode ${item.episode}, airs at ${clock}, ${pill}`}
-      style={[
-        styles.row,
-        isLast ? {} : { borderBottomWidth: 1, borderBottomColor: colors.surfaceContainerHighest },
-      ]}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}, episode ${item.episode}, airs at ${clock}${countdown ? `, ${countdown}` : ''}`}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        opacity: pressed ? 0.7 : 1,
+      })}
     >
-      <Text variant="monoLg" colour={isNext ? colors.primary : colors.onSurfaceVariant}>
-        {clock}
-      </Text>
-
-      <Cover uri={media.coverImage?.large ?? media.coverImage?.medium ?? null} width={46} height={64} radius={12} />
-
-      <View style={styles.meta}>
-        <Text variant="titleMd" numberOfLines={1}>
-          {title}
-        </Text>
-        <Text variant="bodySm" colour="onSurfaceVariant" numberOfLines={1}>
-          {meta}
-        </Text>
+      <Text variant="displaySm" numberOfLines={1} style={{ minWidth: 62 }}>{clock}</Text>
+      <View style={{ flex: 1 }}>
+        <Text variant="row" numberOfLines={1}>{title}</Text>
+        <Text variant="small" colour="onSurfaceVariant">{`Episode ${item.episode}`}</Text>
       </View>
-
-      <View
-        style={[
-          styles.pill,
-          { backgroundColor: isNext ? colors.primary : colors.surfaceContainerHigh },
-        ]}
-      >
-        <Text
-          variant="mono"
-          uppercase
-          colour={isNext ? colors.onPrimary : colors.onSurfaceVariant}
-          style={{ letterSpacing: 0.44 }}
-        >
-          {pill}
-        </Text>
-      </View>
-    </PressableScale>
+      {countdown && isNext ? <LiveDot /> : null}
+      {countdown ? (
+        <Text variant="label" colour={isNext ? 'error' : 'onSurfaceVariant'}>{countdown}</Text>
+      ) : null}
+    </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    paddingVertical: 14,
-  },
-  meta: { flex: 1, gap: 3 },
-  pill: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 14,
-  },
-});

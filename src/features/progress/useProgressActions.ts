@@ -2,8 +2,10 @@ import { useCallback } from 'react';
 import { create } from 'zustand';
 
 import { resolveTitle } from '@/data/titles';
+import type { AniListMedia, AniListMediaLite } from '@/api/anilist/types';
 import type { LibraryEntry } from '@/data/models';
-import { totalUnits, unitNounCapitalised, useLibraryStore } from '@/stores/libraryStore';
+import type { BulkAction } from './nextEpisode';
+import { unitNounCapitalised, useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { toast } from '@/stores/toastStore';
 
@@ -50,10 +52,11 @@ export function useProgressActions() {
         celebrate(entry, rewatchCompleted ? entry.rewatches : 0);
         toast.undo(`Completed ${title}`, () => restore(previous));
       } else if (entry.progress !== previous.progress) {
-        const total = totalUnits(entry);
-        const suffix = total ? ` of ${total}` : '';
+        const first = previous.progress + 1;
         toast.undo(
-          `${nounCapitalised} ${entry.progress}${suffix}`,
+          entry.progress > first
+            ? `${nounCapitalised}s ${first} to ${entry.progress} logged`
+            : `${nounCapitalised} ${entry.progress} logged`,
           () => restore(previous),
         );
       }
@@ -74,11 +77,51 @@ export function useProgressActions() {
         toast.undo(`Completed ${resolveTitle(entry.snapshot.title, language)}`, () =>
           restore(previous),
         );
+      } else if (entry.progress !== previous.progress) {
+        // A tap in the grid can move progress a long way, so it can be taken back.
+        toast.undo(
+          entry.progress === 0
+            ? 'Progress cleared'
+            : `${unitNounCapitalised(entry)} ${entry.progress} is now your last`,
+          () => restore(previous),
+        );
       }
       return outcome;
     },
     [setProgress, restore, language, celebrate],
   );
 
-  return { logEpisode, setEpisode };
+  /**
+   * Marks a series watched, or everything aired so far, adding it first if it
+   * is not in the library. Undo puts things back exactly, including removal.
+   */
+  const logMany = useCallback(
+    (target: number | AniListMediaLite | AniListMedia, action: BulkAction) => {
+      const store = useLibraryStore.getState();
+      const id = typeof target === 'number' ? target : target.id;
+      const before = store.entries[String(id)] ?? null;
+      if (!before) {
+        if (typeof target === 'number') return;
+        store.add(target, 'PLANNING');
+      }
+
+      const { entry, completed, rewatchCompleted } =
+        action.kind === 'finish' ? store.finish(id) : store.setProgress(id, action.episode);
+      if (!entry) return;
+
+      const undo = () => {
+        if (before) restore(before);
+        else useLibraryStore.getState().remove(id);
+      };
+      const title = resolveTitle(entry.snapshot.title, language);
+      if (completed && before && before.progress > 0) {
+        // Finishing something you were part-way through is still the moment.
+        celebrate(entry, rewatchCompleted ? entry.rewatches : 0);
+      }
+      toast.undo(completed ? `${title} marked as watched` : `Caught up to episode ${entry.progress}`, undo);
+    },
+    [restore, language, celebrate],
+  );
+
+  return { logEpisode, setEpisode, logMany };
 }

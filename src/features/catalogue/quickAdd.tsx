@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React from 'react';
 import { Pressable, View } from 'react-native';
@@ -13,14 +12,17 @@ import {
   type TitleSet,
 } from '@/data/models';
 import { resolveTitle } from '@/data/titles';
-import { useLibraryStore } from '@/stores/libraryStore';
+import { availableUnits, bulkAction, bulkLabel, useUpcomingEpisodes } from '@/features/progress/nextEpisode';
+import { useProgressActions } from '@/features/progress/useProgressActions';
+import { totalUnits, useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { toast } from '@/stores/toastStore';
 import { haptics } from '@/motion';
-import { hairline, spacing } from '@/theme/tokens';
+import { radii } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
+import { Button } from '@/ui/Button';
 import { Cover } from '@/ui/Cover';
-import { StatusPill } from '@/ui/Indicators';
+import { Glyph } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
 import { Text } from '@/ui/Text';
 
@@ -99,6 +101,9 @@ export function QuickAddSheet() {
   const remove = useLibraryStore((state) => state.remove);
   const restore = useLibraryStore((state) => state.restore);
 
+  const { logMany } = useProgressActions();
+  const { upcoming } = useUpcomingEpisodes();
+
   if (!target) return null;
 
   const anilistId = targetId(target);
@@ -107,13 +112,30 @@ export function QuickAddSheet() {
   const entry = entries[String(anilistId)];
   const title = resolveTitle(targetTitle(target), language);
 
+  const media = target.kind === 'media' ? target.media : null;
+  const isManga = (entry?.mediaType ?? media?.type) === 'MANGA';
+  const total = entry
+    ? totalUnits(entry)
+    : (isManga ? media?.chapters : media?.episodes) ?? null;
+  const bulk = bulkAction(
+    entry?.progress ?? 0,
+    availableUnits({
+      status: media?.status ?? entry?.snapshot.airingStatus,
+      total,
+      nextEpisode: media?.nextAiringEpisode?.episode ?? upcoming.get(anilistId)?.episode,
+    }),
+    total,
+  );
+
   const choose = (status: ListStatus) => {
     if (entry) {
       setStatus(anilistId, status);
-      toast.show(`Moved to ${STATUS_LABELS[status].toLowerCase()}`, 'success');
+      if (entry.status !== status) {
+        toast.undo(`Moved to ${STATUS_LABELS[status].toLowerCase()}`, () => restore(entry));
+      }
     } else if (target.kind === 'media') {
       add(target.media, status);
-      toast.show(`Added to ${STATUS_LABELS[status].toLowerCase()}`, 'success');
+      toast.undo(`Added to ${STATUS_LABELS[status].toLowerCase()}`, () => remove(anilistId));
     }
     void haptics.bump();
     close();
@@ -121,67 +143,75 @@ export function QuickAddSheet() {
 
   return (
     <Sheet visible onClose={close} title={entry ? 'Move to list' : 'Add to library'}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md }}>
-        <Cover uri={targetCover(target)} width={40} height={60} />
-        <Text variant="bodyMd" numberOfLines={2} style={{ flex: 1, marginLeft: spacing.md }}>
-          {title}
-        </Text>
-      </View>
-
-      {STATUS_ORDER.map((status) => (
-        <Pressable
-          key={status}
-          onPress={() => choose(status)}
-          accessibilityRole="radio"
-          accessibilityState={{ selected: entry?.status === status }}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            paddingVertical: spacing.md,
-            borderBottomWidth: 1,
-            borderBottomColor: hairline,
-          }}
-        >
-          <StatusPill status={status} />
-          <View style={{ flex: 1 }} />
-          {entry?.status === status ? (
-            <Ionicons name="checkmark" size={20} color={colors.primary} />
-          ) : null}
-        </Pressable>
-      ))}
-
-      {entry ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Pressable
-            onPress={() => {
-              close();
-              router.push({ pathname: '/entry/[id]', params: { id: String(anilistId) } });
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`Edit ${title}`}
-            style={{ paddingVertical: spacing.md, flex: 1 }}
-          >
-            <Text variant="mono" colour={colors.primary} uppercase>
-              Edit entry
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => {
-              const removed = remove(anilistId);
-              close();
-              if (removed) toast.undo(`Removed ${title}`, () => restore(removed));
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`Remove ${title} from your library`}
-            style={{ paddingVertical: spacing.md, paddingLeft: spacing.md }}
-          >
-            <Text variant="mono" colour={colors.error} uppercase>
-              Remove
-            </Text>
-          </Pressable>
+      <View style={{ gap: 14 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <Cover uri={targetCover(target)} width={48} height={68} radius={radii.DEFAULT} />
+          <Text variant="row" numberOfLines={2} style={{ flex: 1 }}>{title}</Text>
         </View>
-      ) : null}
+
+        {bulk ? (
+          <Button
+            icon="check"
+            label={bulkLabel(bulk, isManga)}
+            fullWidth
+            onPress={() => {
+              void haptics.bump();
+              close();
+              logMany(media ?? anilistId, bulk);
+            }}
+          />
+        ) : null}
+
+        <View accessibilityRole="radiogroup">
+          {STATUS_ORDER.map((status) => {
+            const selected = entry?.status === status;
+            return (
+              <Pressable
+                key={status}
+                onPress={() => choose(status)}
+                accessibilityRole="radio"
+                accessibilityLabel={STATUS_LABELS[status]}
+                accessibilityState={{ selected, checked: selected }}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  minHeight: 48,
+                  paddingVertical: 13,
+                  opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                <Text variant="row" style={{ flex: 1 }}>{STATUS_LABELS[status]}</Text>
+                {selected ? <Glyph name="check" color={colors.onSurface} /> : null}
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {entry ? (
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Button
+              label="Edit entry"
+              variant="secondary"
+              style={{ flex: 1 }}
+              onPress={() => {
+                close();
+                router.push({ pathname: '/entry/[id]', params: { id: String(anilistId) } });
+              }}
+            />
+            <Button
+              label="Remove"
+              variant="danger"
+              accessibilityHint={`Removes ${title} from your library`}
+              style={{ flex: 1 }}
+              onPress={() => {
+                const removed = remove(anilistId);
+                close();
+                if (removed) toast.undo(`Removed ${title}`, () => restore(removed));
+              }}
+            />
+          </View>
+        ) : null}
+      </View>
     </Sheet>
   );
 }

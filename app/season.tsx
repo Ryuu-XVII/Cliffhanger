@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, useWindowDimensions, View } from 'react-native';
+import { FlatList, useWindowDimensions, View } from 'react-native';
 import { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 
 import { useDiscoverShelfBrowse, useGenreShelf, useSeasonBrowse, type DiscoverShelfId } from '@/api/hooks';
@@ -13,14 +13,15 @@ import {
   seasonLabel,
   type SeasonRef,
 } from '@/utils/season';
+import { Enter } from '@/motion';
 import { aspect, spacing } from '@/theme/tokens';
+import { BlockLoader } from '@/fx/BlockLoader';
 import { useTheme } from '@/theme/ThemeProvider';
 import { ScreenHeader } from '@/ui/Header';
 import { Screen } from '@/ui/Screen';
 import { SkeletonCard } from '@/ui/Skeleton';
 import { Stepper } from '@/ui/Stepper';
 import { EmptyState, ErrorState } from '@/ui/States';
-import { Text } from '@/ui/Text';
 
 /**
  * F-08 season browser, doubling as the "see all" destination for a genre. The
@@ -31,7 +32,7 @@ const SHELF_TITLES: Record<DiscoverShelfId, string> = {
   trending: 'Trending now',
   popularNow: 'Popular now',
   topRated: 'Top rated',
-  topMovies: 'Top movies',
+  topMovies: 'Top films',
   airingSoon: 'Airing soon',
   topManga: 'Manga',
 };
@@ -43,6 +44,7 @@ const EARLIEST_SEASON_YEAR = 1950;
 const CARD_CAPTION_HEIGHT = 70;
 
 const SKELETON_COUNT = 6;
+const GRID_GAP = 10;
 
 export default function SeasonScreen() {
   const params = useLocalSearchParams<{ season?: string; year?: string; genre?: string; shelf?: string }>();
@@ -97,34 +99,20 @@ export default function SeasonScreen() {
   });
 
   const columns = width >= 700 ? 4 : 3;
-  const cardWidth = (width - spacing.gutter * 2 - spacing.sm * (columns - 1)) / columns;
+  const cardWidth = (width - spacing.gutter * 2 - GRID_GAP * (columns - 1)) / columns;
 
   return (
     <Screen>
       <ScreenHeader title={shelf ? SHELF_TITLES[shelf] : (genre ?? 'Season')} showBack />
 
       {genre || shelf ? null : (
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingHorizontal: spacing.gutter,
-            marginBottom: spacing.lg,
-          }}
-        >
+        <View style={{ paddingHorizontal: spacing.gutter, paddingBottom: 20 }}>
           <Stepper
-            icon="chevron-back"
-            label={`Previous season, ${seasonLabel(previousSeason(ref))}`}
-            onPress={() => setRef(previousSeason(ref))}
-          />
-
-          <Text variant="displayLgMobile">{seasonLabel(ref)}</Text>
-
-          <Stepper
-            icon="chevron-forward"
-            label={`Next season, ${seasonLabel(nextSeason(ref))}`}
-            onPress={() => setRef(nextSeason(ref))}
+            label={seasonLabel(ref)}
+            previousLabel={`Previous season, ${seasonLabel(previousSeason(ref))}`}
+            nextLabel={`Next season, ${seasonLabel(nextSeason(ref))}`}
+            onPrevious={() => setRef(previousSeason(ref))}
+            onNext={() => setRef(nextSeason(ref))}
           />
         </View>
       )}
@@ -136,7 +124,7 @@ export default function SeasonScreen() {
           style={{
             flexDirection: 'row',
             flexWrap: 'wrap',
-            gap: spacing.sm,
+            gap: GRID_GAP,
             paddingHorizontal: spacing.gutter,
           }}
         >
@@ -146,7 +134,6 @@ export default function SeasonScreen() {
         </View>
       ) : items.length === 0 ? (
         <EmptyState
-          icon="calendar-outline"
           title="Nothing listed"
           message={emptyMessage()}
         />
@@ -163,9 +150,10 @@ export default function SeasonScreen() {
             const paging = activeQuery();
             if (paging.hasNextPage && !paging.isFetchingNextPage) void paging.fetchNextPage();
           }}
-          contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingBottom: spacing.xl }}
-          columnWrapperStyle={{ gap: spacing.sm, marginBottom: spacing.lg }}
+          contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingBottom: 32 }}
+          columnWrapperStyle={{ gap: GRID_GAP, marginBottom: 20 }}
           renderItem={({ item, index }) => (
+            <Enter index={index < 12 ? index : 0} step={36} from="pop">
             <MediaCard
               media={item}
               width={cardWidth}
@@ -174,10 +162,11 @@ export default function SeasonScreen() {
                 Math.floor(index / columns) * (cardWidth / aspect.cover + CARD_CAPTION_HEIGHT)
               }
             />
+            </Enter>
           )}
           ListFooterComponent={
             activeQuery().isFetchingNextPage ? (
-              <ActivityIndicator color={colors.primary} style={{ marginVertical: spacing.lg }} />
+              <BlockLoader style={{ marginVertical: spacing.lg }} />
             ) : null
           }
         />

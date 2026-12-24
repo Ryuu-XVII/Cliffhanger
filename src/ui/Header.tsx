@@ -3,22 +3,20 @@ import React from 'react';
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { spacing } from '@/theme/tokens';
+import { KineticTitle } from '@/fx/KineticTitle';
+import { radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
-import { fontFamily } from '@/theme/typography';
-import { CircleButton } from './Button';
-import { Glyph } from './Icon';
+import { IconButton } from './Button';
 import { Text } from './Text';
 
 /**
- * The editorial app bar from the Figma redesign: a tracked mono overline over a
- * large Fraunces title, with round 44pt controls on the right. Pushed screens
- * get a round back control and a compact title instead of the big masthead.
+ * Tab screens open on a large title; pushed screens get a back control and a
+ * medium one ("Back header" in Figma).
  */
 export interface ScreenHeaderProps {
   title: string;
-  /** Mono caps line above the title, e.g. the date on Home. */
-  overline?: string;
+  /** Home's title is a time of day, not a place, so it is set smaller. */
+  size?: 'large' | 'medium';
   showBack?: boolean;
   onAvatarPress?: () => void;
   avatarLabel?: string;
@@ -30,7 +28,7 @@ export interface ScreenHeaderProps {
 
 export function ScreenHeader({
   title,
-  overline,
+  size = 'large',
   showBack = false,
   onAvatarPress,
   avatarLabel = 'A',
@@ -43,80 +41,36 @@ export function ScreenHeader({
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
-  const controls = (
-    <View style={styles.right}>
+  return (
+    <View style={[styles.header, { paddingTop: insets.top + 6, gap: showBack ? 14 : 10 }, style ?? {}]}>
+      {showBack ? (
+        <IconButton icon="back" accessibilityLabel="Go back" onPress={() => router.back()} />
+      ) : null}
+      <View style={{ flex: 1 }}>
+        <KineticTitle variant={showBack || size === 'medium' ? 'displayMd' : 'display'}>{title}</KineticTitle>
+      </View>
       {right}
       {onNotificationsPress ? (
-        <CircleButton
+        <IconButton
+          icon="bell"
+          dot={hasUnreadNotifications}
           accessibilityLabel={hasUnreadNotifications ? 'Notifications, unread alerts' : 'Notifications'}
           onPress={onNotificationsPress}
-        >
-          <Glyph name="bell" size={20} color={colors.onSurface} strokeWidth={1.6} />
-          {hasUnreadNotifications ? (
-            <View style={{ position: 'absolute', top: 9, right: 9, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary }} />
-          ) : null}
-        </CircleButton>
+        />
       ) : null}
       {onAvatarPress ? (
         <Pressable
           onPress={onAvatarPress}
-          hitSlop={8}
+          hitSlop={4}
           accessibilityRole="button"
           accessibilityLabel="Open profile"
           style={[styles.avatar, { backgroundColor: colors.primary }]}
         >
-          <Text variant="headlineSm" colour={colors.onPrimary} style={styles.avatarLabel}>
+          <Text variant="button" colour={colors.onPrimary}>
             {avatarLabel.slice(0, 1).toUpperCase()}
           </Text>
         </Pressable>
       ) : null}
-    </View>
-  );
-
-  if (showBack) {
-    return (
-      <View
-        style={[
-          styles.compact,
-          { paddingTop: insets.top + spacing.sm, backgroundColor: colors.background },
-          style ?? {},
-        ]}
-      >
-        <CircleButton accessibilityLabel="Go back" onPress={() => router.back()}>
-          <Glyph name="arrowLeft" size={20} color={colors.onSurface} />
-        </CircleButton>
-        <View style={{ flex: 1, marginHorizontal: spacing.sm + 4 }}>
-          {overline ? (
-            <Text variant="mono" uppercase colour="onSurfaceVariant" numberOfLines={1}>
-              {overline}
-            </Text>
-          ) : null}
-          <Text variant="headlineMd" numberOfLines={1}>
-            {title}
-          </Text>
-        </View>
-        {controls}
-      </View>
-    );
-  }
-
-  return (
-    <View
-      style={[
-        styles.masthead,
-        { paddingTop: insets.top + spacing.sm + 4, backgroundColor: colors.background },
-        style ?? {},
-      ]}
-    >
-      <View style={{ flex: 1, gap: 6, marginRight: spacing.md }}>
-        {overline ? (
-          <Text variant="mono" uppercase colour="onSurfaceVariant" numberOfLines={1}>
-            {overline}
-          </Text>
-        ) : null}
-        <Text variant="displayLg">{title}</Text>
-      </View>
-      {controls}
     </View>
   );
 }
@@ -124,72 +78,62 @@ export function ScreenHeader({
 export function SectionHeader({
   title,
   meta,
+  hint,
   actionLabel,
   onAction,
+  inset = true,
   style,
 }: {
   title: string;
-  /** Quiet mono caption on the right, e.g. "3 EPISODES". */
+  /** Quiet caption on the right when there is nothing to tap, e.g. a count. */
   meta?: string;
+  /** One line of explanation under the title. */
+  hint?: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** Applies the page gutter. Off when the parent already has it. */
+  inset?: boolean;
   style?: ViewStyle;
 }) {
   return (
-    <View style={[styles.section, style ?? {}]}>
-      <Text variant="displayLgMobile" style={{ flex: 1 }} numberOfLines={1}>
-        {title}
-      </Text>
-      {actionLabel && onAction ? (
-        <Pressable
-          onPress={onAction}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel={`${actionLabel} ${title}`}
-          style={styles.sectionAction}
-        >
-          <Text variant="mono" uppercase colour="onSurfaceVariant">
-            {actionLabel}
-          </Text>
-        </Pressable>
-      ) : meta ? (
-        <Text variant="mono" uppercase colour="onSurfaceVariant" style={styles.sectionAction}>
-          {meta}
+    <View style={[inset ? { paddingHorizontal: spacing.gutter } : null, { gap: 2 }, style ?? {}]}>
+      <View style={styles.section}>
+        <Text variant="section" accessibilityRole="header" style={{ flex: 1 }} numberOfLines={1}>
+          {title}
         </Text>
-      ) : null}
+        {actionLabel && onAction ? (
+          <Pressable
+            onPress={onAction}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel={`${actionLabel}, ${title}`}
+          >
+            <Text variant="label" colour="onSurfaceVariant">{actionLabel}</Text>
+          </Pressable>
+        ) : meta ? (
+          // A hair of slack: Android can measure this a subpixel short and wrap it.
+          <Text variant="label" colour="onSurfaceVariant" style={{ flexShrink: 0, paddingRight: 1 }}>{meta}</Text>
+        ) : null}
+      </View>
+      {hint ? <Text variant="small" colour="onSurfaceVariant">{hint}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  masthead: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.safeMargin,
-    paddingBottom: spacing.safeMargin,
-  },
-  compact: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.safeMargin,
-    paddingBottom: spacing.md,
+    paddingHorizontal: spacing.gutter,
+    paddingBottom: 14,
+    minHeight: 64,
   },
-  right: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   avatar: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: radii.art,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarLabel: { fontFamily: fontFamily.displaySemibold, lineHeight: 24 },
-  section: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.safeMargin,
-    marginBottom: 14,
-  },
-  sectionAction: { marginBottom: 6, marginLeft: spacing.md },
+  section: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
 });

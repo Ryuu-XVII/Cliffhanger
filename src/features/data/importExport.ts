@@ -64,7 +64,7 @@ export function buildMalXmlExport(entries: LibraryEntry[]): string {
       return [
         '  <anime>',
         `    <series_animedb_id>${entry.malId ?? 0}</series_animedb_id>`,
-        `    <series_title><![CDATA[${seriesTitle}]]></series_title>`,
+        `    <series_title><![CDATA[${cdata(seriesTitle)}]]></series_title>`,
         `    <series_episodes>${entry.snapshot.totalEpisodes ?? 0}</series_episodes>`,
         `    <my_watched_episodes>${entry.progress}</my_watched_episodes>`,
         `    <my_start_date>${malDate(started)}</my_start_date>`,
@@ -72,7 +72,7 @@ export function buildMalXmlExport(entries: LibraryEntry[]): string {
         `    <my_score>${malScore}</my_score>`,
         `    <my_status>${MAL_STATUS[entry.status]}</my_status>`,
         `    <my_times_watched>${entry.rewatches}</my_times_watched>`,
-        `    <my_comments><![CDATA[${entry.notes}]]></my_comments>`,
+        `    <my_comments><![CDATA[${cdata(entry.notes)}]]></my_comments>`,
         '    <update_on_import>1</update_on_import>',
         '  </anime>',
       ].join('\n');
@@ -90,6 +90,11 @@ export function buildMalXmlExport(entries: LibraryEntry[]): string {
     '</myanimelist>',
     '',
   ].join('\n');
+}
+
+/** `]]>` would end the section early and let a note inject its own XML. */
+function cdata(value: string): string {
+  return value.replaceAll(']]>', ']]]]><![CDATA[>');
 }
 
 function malDate(date: { year: number; month: number; day: number } | null): string {

@@ -50,7 +50,7 @@ export function Cover({
   uri,
   width = '100%',
   height = '100%',
-  radius = radii.md,
+  radius = radii.art,
   contentFit = 'cover',
   style,
   scrollY,

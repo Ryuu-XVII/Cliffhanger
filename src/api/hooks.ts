@@ -9,6 +9,7 @@ import {
   getCachedMediaLite,
   getGenres,
   getMedia,
+  getMediaByIds,
   getMediaTags,
   getSeason,
   getStudioMedia,
@@ -298,6 +299,17 @@ export function useMediaTags() {
  * guard, not an expected ceiling.
  */
 const MAX_AIRING_PAGES = 8;
+
+/** Current details for several titles at once. */
+export function useMediaByIds(ids: number[]) {
+  return useQuery({
+    queryKey: ['media-by-ids', ids],
+    enabled: ids.length > 0,
+    queryFn: () => getMediaByIds(ids),
+    staleTime: STALE.airing,
+    retry: retryPolicy,
+  });
+}
 
 /**
  * Airing schedule for the next `hours`, used by the home screen and by the

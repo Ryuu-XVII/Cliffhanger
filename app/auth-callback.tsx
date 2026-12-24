@@ -1,9 +1,10 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useAuthStore } from '@/stores/authStore';
 import { spacing } from '@/theme/tokens';
+import { BlockLoader } from '@/fx/BlockLoader';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Button } from '@/ui/Button';
 import { Screen } from '@/ui/Screen';
@@ -51,10 +52,10 @@ export default function AuthCallbackScreen() {
     if (signedIn) {
       return (
         <>
-          <Text variant="displayLgMobile" align="center">
+          <Text variant="displayMd">
             You&apos;re signed in
           </Text>
-          <Text variant="bodyMd" colour="onSurfaceVariant" align="center" style={{ marginTop: spacing.sm }}>
+          <Text variant="body" colour="onSurfaceVariant" style={{ marginTop: spacing.sm }}>
             Taking you back to the app.
           </Text>
         </>
@@ -64,16 +65,17 @@ export default function AuthCallbackScreen() {
     if (timedOut) {
       return (
         <>
-          <Text variant="displayLgMobile" align="center">
+          <Text variant="displayMd">
             That link didn&apos;t work
           </Text>
           <Text
-            variant="bodyMd"
+            variant="body"
             colour="onSurfaceVariant"
-            align="center"
+           
             style={{ marginTop: spacing.sm, marginBottom: spacing.lg }}
           >
-            It may have expired, or already been used. Try again from the sign-in screen.
+            It may have expired, already been used, or been requested on another device. If you have
+            confirmed your email, sign in with your password.
           </Text>
           <Button label="Back to the app" onPress={() => router.replace('/(tabs)/profile')} />
         </>
@@ -82,9 +84,9 @@ export default function AuthCallbackScreen() {
 
     return (
       <>
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text variant="bodyMd" colour="onSurfaceVariant" align="center" style={{ marginTop: spacing.lg }}>
-          Signing you in...
+        <BlockLoader />
+        <Text variant="body" colour="onSurfaceVariant" style={{ marginTop: spacing.lg }}>
+          Signing you in
         </Text>
       </>
     );
@@ -92,7 +94,7 @@ export default function AuthCallbackScreen() {
 
   return (
     <Screen>
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xl }}>
+      <View style={{ flex: 1, justifyContent: 'center', paddingHorizontal: spacing.gutter }}>
         {renderStatus()}
       </View>
     </Screen>

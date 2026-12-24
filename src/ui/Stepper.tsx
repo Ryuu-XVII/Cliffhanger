@@ -1,49 +1,30 @@
-import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Pressable } from 'react-native';
+import { View } from 'react-native';
 
-import { radii } from '@/theme/tokens';
-import { useTheme } from '@/theme/ThemeProvider';
+import { IconButton } from './Button';
+import { Text } from './Text';
 
-/**
- * A circular icon button for stepping through an ordered sequence: seasons,
- * result pages, anything with a clear previous/next. One shared control so
- * every "step through a list" interaction in the app looks and taps the same
- * way, rather than some screens using this and others using bare text links
- * (which read as lower-priority actions and give the thumb a much smaller
- * target than a real button).
- */
+/** Steps through an ordered sequence with the current item named in between. */
 export function Stepper({
-  icon,
   label,
-  onPress,
-  disabled = false,
+  previousLabel,
+  nextLabel,
+  onPrevious,
+  onNext,
 }: {
-  icon: 'chevron-back' | 'chevron-forward';
   label: string;
-  onPress: () => void;
-  disabled?: boolean;
+  previousLabel: string;
+  nextLabel: string;
+  onPrevious: () => void;
+  onNext: () => void;
 }) {
-  const { colors } = useTheme();
   return (
-    <Pressable
-      onPress={disabled ? undefined : onPress}
-      disabled={disabled}
-      hitSlop={10}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      style={{
-        width: 40,
-        height: 40,
-        borderRadius: radii.full,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: colors.surfaceContainerHigh,
-        opacity: disabled ? 0.35 : 1,
-      }}
-    >
-      <Ionicons name={icon} size={20} color={colors.onSurface} />
-    </Pressable>
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <IconButton icon="back" accessibilityLabel={previousLabel} onPress={onPrevious} />
+      <Text variant="section" align="center" style={{ flex: 1 }} accessibilityLiveRegion="polite">
+        {label}
+      </Text>
+      <IconButton icon="chevron" accessibilityLabel={nextLabel} onPress={onNext} />
+    </View>
   );
 }

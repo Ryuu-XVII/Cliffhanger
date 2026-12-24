@@ -1,26 +1,25 @@
 import { Tabs } from 'expo-router';
-import { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useEffect, useRef } from 'react';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { markNavigationReady } from '@/features/notifications/notifications';
-import { haptics, MotionReveal } from '@/motion';
+import { haptics, spring, useReducedMotion } from '@/motion';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Glyph, type GlyphName } from '@/ui/Icon';
-import { PressableScale } from '@/ui/PressableScale';
+import { setTabDirection, TAB_BAR_CONTENT, useTabBarHeight } from '@/ui/Screen';
 import { Text } from '@/ui/Text';
 
 /**
- * The floating pill dock from the Figma redesign. The active tab becomes a
- * cream capsule carrying its label; the rest are quiet icons. Tab switching
- * keeps its own momentum - there is never a full-screen flash (§9).
+ * "Tab bar" in Figma: four labelled tabs across the full width. The active one
+ * is ink with a filled icon; the rest are muted outlines.
  */
-
-const TABS: ReadonlyArray<{ name: string; label: string; icon: GlyphName }> = [
-  { name: 'index', label: 'Home', icon: 'home' },
-  { name: 'discover', label: 'Discover', icon: 'compass' },
-  { name: 'library', label: 'Library', icon: 'bookmark' },
-  { name: 'profile', label: 'You', icon: 'user' },
+const TABS: ReadonlyArray<{ name: string; label: string; icon: GlyphName; fills: boolean; trick: Trick }> = [
+  { name: 'index', label: 'Home', icon: 'home', fills: true, trick: 'hop' },
+  // A filled compass would swallow its own needle, so it stays an outline.
+  { name: 'discover', label: 'Discover', icon: 'compass', fills: false, trick: 'spin' },
+  { name: 'library', label: 'Library', icon: 'bookmark', fills: true, trick: 'slam' },
+  { name: 'profile', label: 'You', icon: 'user', fills: true, trick: 'nod' },
 ];
 
 export default function TabsLayout() {
@@ -36,7 +35,7 @@ export default function TabsLayout() {
 
   return (
     <Tabs
-      tabBar={(props) => <FloatingDock {...props} />}
+      tabBar={(props) => <TabBar {...props} />}
       // Keep the native screen stationary. The shared Screen animates its content.
       screenOptions={{ headerShown: false, animation: 'none' }}
     >
@@ -47,7 +46,7 @@ export default function TabsLayout() {
   );
 }
 
-type DockProps = {
+type TabBarProps = {
   state: { index: number; routes: Array<{ key: string; name: string }> };
   navigation: {
     navigate: (name: string) => void;
@@ -57,128 +56,120 @@ type DockProps = {
   };
 };
 
-function FloatingDock({ state, navigation }: DockProps) {
-  const insets = useSafeAreaInsets();
+function TabBar({ state, navigation }: TabBarProps) {
   const { colors } = useTheme();
-
-  // Routes render in the Figma order regardless of file-system order.
-  const ordered = TABS.map((tab) => {
-    const index = state.routes.findIndex((route) => route.name === tab.name);
-    return { tab, index, route: state.routes[index] };
-  }).filter((item) => item.route !== undefined);
+  const height = useTabBarHeight();
+  const { width } = useWindowDimensions();
+  const current = TABS.findIndex((tab) => tab.name === state.routes[state.index]?.name);
 
   return (
     <View
-      pointerEvents="box-none"
-      style={[styles.wrapper, { bottom: insets.bottom + 12 }]}
+      accessibilityRole="tablist"
+      style={[styles.bar, { height, backgroundColor: colors.surfaceContainerLow }]}
     >
-      <View
-        style={[
-          styles.dock,
-          // Opaque panel: Android elevation draws a grey halo through a
-          // translucent fill, and at 94% the difference is invisible anyway.
-          { backgroundColor: colors.surfaceContainerLow, borderColor: 'rgba(241,233,218,0.12)' },
-        ]}
-      >
-          {ordered.map(({ tab: config, index, route }) => {
-            if (!route) return null;
-            return (
-              <DockItem
-                key={route.key}
-                label={config.label}
-                icon={config.icon}
-                focused={state.index === index}
-                onPress={() => {
-                  const event = navigation.emit({
-                    type: 'tabPress',
-                    target: route.key,
-                    canPreventDefault: true,
-                  });
-                  if (event.defaultPrevented) return;
-                  if (state.index !== index) haptics.press();
-                  navigation.navigate(route.name);
-                }}
-              />
-            );
-          })}
-      </View>
+      <Slider position={current} width={width} />
+      {TABS.map((tab, position) => {
+        // Tabs render in the Figma order regardless of file-system order.
+        const index = state.routes.findIndex((route) => route.name === tab.name);
+        const route = state.routes[index];
+        if (!route) return null;
+        const focused = state.index === index;
+        const tint = focused ? colors.onSurface : colors.onSurfaceVariant;
+        return (
+          <Pressable
+            key={route.key}
+            onPress={() => {
+              const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+              if (event.defaultPrevented) return;
+              if (!focused) {
+                haptics.press();
+                setTabDirection(current, position);
+              }
+              navigation.navigate(route.name);
+            }}
+            accessibilityRole="tab"
+            accessibilityLabel={tab.label}
+            accessibilityState={{ selected: focused }}
+            style={styles.item}
+          >
+            <TabIcon trick={tab.trick} focused={focused}>
+              <Glyph name={tab.icon} size={24} color={tint} filled={focused && tab.fills} />
+            </TabIcon>
+            <Text variant="tab" colour={tint}>{tab.label}</Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
-function DockItem({
-  label,
-  icon,
-  focused,
-  onPress,
-}: {
-  label: string;
-  icon: GlyphName;
-  focused: boolean;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
+type Trick = 'hop' | 'spin' | 'slam' | 'nod';
 
+/** Each tab has its own small stunt when it is chosen. */
+function TabIcon({ trick, focused, children }: { trick: Trick; focused: boolean; children: React.ReactNode }) {
+  const reduced = useReducedMotion();
+  const play = useSharedValue(0);
+  const wasFocused = useRef(focused);
+  useEffect(() => {
+    if (focused && !wasFocused.current && !reduced) {
+      play.value = 1;
+      play.value = withSpring(0, trick === 'spin' ? spring.gentle : { damping: 7, stiffness: 190, mass: 0.7 });
+    }
+    wasFocused.current = focused;
+  }, [focused, reduced, trick, play]);
+
+  const animated = useAnimatedStyle(() => {
+    const amount = play.value;
+    if (trick === 'spin') return { transform: [{ rotate: `${-360 * amount}deg` }, { scale: 1 - amount * 0.3 }] };
+    if (trick === 'slam') return { transform: [{ translateY: -22 * amount }, { scaleY: 1 + amount * 0.4 }] };
+    if (trick === 'nod') return { transform: [{ rotate: `${26 * amount}deg` }, { scale: 1 + amount * 0.2 }] };
+    return { transform: [{ translateY: -12 * amount }, { scale: 1 + amount * 0.25 }] };
+  });
+  return <Animated.View style={animated}>{children}</Animated.View>;
+}
+
+const SLIDER = 30;
+
+/** The ink mark that runs along the top of the bar, stretching as it goes. */
+function Slider({ position, width }: { position: number; width: number }) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const item = (width - 24) / TABS.length;
+  const target = 12 + item * position + (item - SLIDER) / 2;
+  const lead = useSharedValue(target);
+  const trail = useSharedValue(target);
+  useEffect(() => {
+    if (reduced) {
+      lead.value = target;
+      trail.value = target;
+      return;
+    }
+    lead.value = withSpring(target, { damping: 20, stiffness: 300, mass: 0.7 });
+    trail.value = withSpring(target, { damping: 20, stiffness: 150, mass: 0.8 });
+  }, [target, reduced, lead, trail]);
+  const animated = useAnimatedStyle(() => {
+    const stretch = Math.abs(lead.value - trail.value);
+    return {
+      transform: [{ translateX: (lead.value + trail.value) / 2 }, { scaleX: 1 + stretch / SLIDER }],
+    };
+  });
   return (
-    <PressableScale
-      onPress={onPress}
-      haptic={false}
-      scaleTo={0.94}
-      rotateTo={0}
-      accessibilityRole="tab"
-      accessibilityLabel={label}
-      accessibilityState={{ selected: focused }}
+    <Animated.View
       style={[
-        styles.item,
-        focused
-          ? { backgroundColor: colors.inverseSurface, paddingLeft: 18, paddingRight: 20 }
-          : null,
+        { position: 'absolute', left: 0, top: 0, width: SLIDER, height: 3, borderRadius: 2, backgroundColor: colors.onSurface },
+        animated,
       ]}
-      hitSlop={4}
-    >
-      <Glyph
-        name={icon}
-        size={22}
-        color={focused ? colors.inverseOnSurface : colors.onSurfaceVariant}
-      />
-      {focused ? (
-        <MotionReveal distance={3} initialOpacity={0.72}>
-          <Text variant="labelLg" colour={colors.inverseOnSurface} style={styles.label}>
-            {label}
-          </Text>
-        </MotionReveal>
-      ) : null}
-    </PressableScale>
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-  },
-  dock: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    padding: 8,
-    borderRadius: 34,
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOpacity: 0.5,
-    shadowRadius: 30,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 16,
-  },
+  bar: { flexDirection: 'row', paddingHorizontal: 12, paddingTop: 10 },
   item: {
-    flexDirection: 'row',
+    flex: 1,
+    height: TAB_BAR_CONTENT - 10,
     alignItems: 'center',
     justifyContent: 'center',
-    height: 52,
-    borderRadius: 26,
-    paddingHorizontal: 16,
+    gap: 3,
   },
-  label: { marginLeft: 8, fontSize: 14 },
 });

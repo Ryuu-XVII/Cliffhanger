@@ -39,10 +39,9 @@ export const useToastStore = create<ToastState>((set, get) => ({
     const duration = durationMs ?? (action ? ACTION_DURATION_MS : DEFAULT_DURATION_MS);
 
     set({
-      toasts: [
-        ...get().toasts.filter((toast) => toast.message !== message),
-        { id, message, tone, action, durationMs: duration },
-      ],
+      // The newest one replaces what is showing. Logging twelve episodes in a row
+      // used to bury the screen under twelve of these.
+      toasts: [{ id, message, tone, action, durationMs: duration }],
     });
 
     setTimeout(() => get().dismiss(id), duration);
