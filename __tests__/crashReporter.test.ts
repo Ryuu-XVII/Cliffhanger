@@ -91,6 +91,19 @@ describe('crash reporter', () => {
     expect(pendingCrashReports()).toHaveLength(1);
   });
 
+  it('does not let one refused report hold back the rest', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } } as never);
+    captureException(new Error('duplicate'));
+    captureException(new Error('good'));
+    await flushCrashReports();
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'user-1' } } } as never);
+    mockInsert.mockImplementation((async (rows: Array<{ message: string }>) => ({
+      error: rows.some((row) => row.message === 'duplicate') ? { code: '23505' } : null,
+    })) as never);
+    await flushCrashReports();
+    expect(pendingCrashReports()).toHaveLength(0);
+  });
+
   it('caps the queue so a crash loop cannot exhaust storage', () => {
     for (let index = 0; index < 40; index += 1) {
       captureException(new Error('loop ' + index));

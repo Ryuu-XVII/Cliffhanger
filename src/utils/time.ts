@@ -142,3 +142,13 @@ export function relativeTime(timestamp: number, now = Date.now()): string {
   if (days < 30) return `${days}d ago`;
   return formatDate(timestamp);
 }
+
+/**
+ * The next `hours` in unix seconds, from the top of the current hour. A start
+ * of "this very second" gave every request its own cache entry, so nothing was
+ * ever reused and storage filled up with old schedules.
+ */
+export function airingWindow(hours: number, now = Date.now()): { from: number; to: number } {
+  const from = Math.floor(now / 3_600_000) * 3600;
+  return { from, to: from + hours * 3600 };
+}

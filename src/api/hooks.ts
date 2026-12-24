@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
 import { useSettingsStore } from '@/stores/settingsStore';
+import { airingWindow } from '@/utils/time';
 import type { AniListMedia, AniListSeason } from './anilist/types';
 import {
   discover,
@@ -14,6 +15,7 @@ import {
   getSeason,
   getStudioMedia,
   hasSearchFilters,
+  isSettled,
   searchMedia,
   searchStudios,
 } from './anilist';
@@ -35,8 +37,6 @@ const STALE = {
   /** Genre and tag vocabularies - AniList adds to these a few times a year. */
   reference: 30 * 24 * 60 * 60 * 1000,
 };
-
-const SECONDS_PER_HOUR = 3600;
 
 /** Do not retry a request the server already told us not to repeat. */
 function retryPolicy(failureCount: number, error: unknown): boolean {
@@ -199,7 +199,7 @@ export function useMedia(id: number | null) {
     // discards it the moment the real query resolves.
     placeholderData:
       id === null ? undefined : ((getCachedMediaLite(id) ?? undefined) as AniListMedia | undefined),
-    staleTime: STALE.title,
+    staleTime: ({ state }) => (state.data && !isSettled(state.data) ? STALE.airing : STALE.title),
     retry: retryPolicy,
   });
 }
@@ -321,13 +321,10 @@ export function useMediaByIds(ids: number[]) {
  * though the caller asked for seven days of it.
  */
 export function useAiringWindow(hours = 168) {
-  const from = Math.floor(Date.now() / 1000);
-  const to = from + hours * SECONDS_PER_HOUR;
-  // Bucket the window so the key is stable within the hour and the cache holds.
-  const bucket = Math.floor(from / SECONDS_PER_HOUR);
+  const { from, to } = airingWindow(hours);
 
   return useQuery({
-    queryKey: ['airing', bucket, hours],
+    queryKey: ['airing', from, hours],
     queryFn: async () => {
       const items = [];
       for (let pageNumber = 1; pageNumber <= MAX_AIRING_PAGES; pageNumber += 1) {
@@ -335,7 +332,7 @@ export function useAiringWindow(hours = 168) {
         items.push(...page.items);
         if (!page.hasNextPage) break;
       }
-      return items;
+      return items.filter((item) => item.airingAt * 1000 > Date.now());
     },
     staleTime: STALE.airing,
     retry: retryPolicy,

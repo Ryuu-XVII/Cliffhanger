@@ -26,6 +26,7 @@ jest.mock('@/api/anilist', () => ({
 
 jest.mock('@/data/remote', () => ({
   remoteAvailable: () => true,
+  entryVersions: jest.fn(async () => new Map<number, number>()),
   pushEntry: jest.fn(async () => undefined),
   deleteEntry: jest.fn(async () => undefined),
   pushList: jest.fn(async () => undefined),

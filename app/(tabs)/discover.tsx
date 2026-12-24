@@ -1,7 +1,7 @@
 import { useIsFocused, useRouter } from 'expo-router';
 import { memo, useCallback, useMemo, useRef } from 'react';
 import {
-  FlatList, Pressable, StyleSheet, useWindowDimensions, View,
+  Pressable, StyleSheet, useWindowDimensions, View,
   type ListRenderItemInfo, type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
 
@@ -33,6 +33,7 @@ import { Skeleton, SkeletonCard } from '@/ui/Skeleton';
 import { ErrorState } from '@/ui/States';
 import { Text } from '@/ui/Text';
 import { currentSeason, daysUntilSeason, seasonLabel } from '@/utils/season';
+import { uniqueById } from '@/utils/uniqueById';
 import type { DailyPick } from '../../supabase/functions/_shared/recommendations';
 
 const SECTIONS = [
@@ -80,7 +81,7 @@ export default function DiscoverScreen() {
   const seasonal = useSeasonBrowse(season.season, season.year);
   const genres = useGenres();
   const seasonalItems = useMemo(
-    () => seasonal.data?.pages.flatMap((page) => page.items),
+    () => (seasonal.data ? uniqueById(seasonal.data.pages) : undefined),
     [seasonal.data],
   );
 
@@ -141,7 +142,8 @@ export default function DiscoverScreen() {
     }
 
     if (item === 'season') {
-      if (seasonal.isError && !online) return null;
+      const failed = seasonal.isError && !seasonal.data;
+      if (failed && !online) return null;
       return (
         <Rail
           shelf="season"
@@ -153,7 +155,7 @@ export default function DiscoverScreen() {
           hint={daysToStart > 0 ? 'Add shows now and episode 1 lands on Home when it airs.' : undefined}
           items={seasonalItems}
           isLoading={seasonal.isLoading}
-          isError={seasonal.isError}
+          isError={failed}
           error={seasonal.error}
           refetch={seasonal.refetch}
           batchSize={railBatch}
@@ -164,11 +166,13 @@ export default function DiscoverScreen() {
     }
 
     const shelf = shelves[item];
+    // A refresh that fails keeps showing what was already here.
+    const failed = shelf.isError && !shelf.data;
     if (item === 'trending') {
       return (
         <View style={{ marginTop: 30, gap: 16 }}>
           <SectionHeader title={SHELF_TITLES.trending} actionLabel="See all" onAction={() => openShelf('trending')} />
-          {shelf.isError ? (
+          {failed ? (
             <ErrorState error={shelf.error} onRetry={() => void shelf.refetch()} compact />
           ) : (
             <TopThree items={shelf.data?.items.slice(0, 3)} width={width - spacing.gutter * 2} />
@@ -177,14 +181,14 @@ export default function DiscoverScreen() {
       );
     }
 
-    if (shelf.isError && !online) return null;
+    if (failed && !online) return null;
     return (
       <Rail
         shelf={item}
         title={SHELF_TITLES[item]}
         items={shelf.data?.items}
         isLoading={shelf.isLoading}
-        isError={shelf.isError}
+        isError={failed}
         error={shelf.error}
         refetch={shelf.refetch}
         batchSize={railBatch}

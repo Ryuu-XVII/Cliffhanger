@@ -157,7 +157,8 @@ async function send<T>(
     if (status === 404 || /not found/i.test(message)) {
       throw new ApiError('not-found', message, { status });
     }
-    if (status === 401 || status === 403) {
+    // A dead token comes back as a plain 400, "Invalid token".
+    if (status === 401 || status === 403 || /invalid token/i.test(message)) {
       throw new ApiError('unauthorized', message, { status });
     }
     if (status === 429) {

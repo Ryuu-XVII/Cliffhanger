@@ -14,7 +14,7 @@ import {
   type MediaType,
 } from '@/data/models';
 import { syncNow } from '@/data/sync';
-import { enqueueMany, pendingCount, type SyncOp } from '@/data/syncQueue';
+import { enqueueMany, pendingCount, retryStuck, type SyncOp } from '@/data/syncQueue';
 import { mediaTypeOf, toSnapshot } from '@/data/transforms';
 
 /**
@@ -39,7 +39,8 @@ interface LibraryState {
 
   hydrate: (uid: string) => void;
   clearSession: () => void;
-  sync: () => Promise<void>;
+  /** `retry` also re-sends changes that were given up on. Never rejects. */
+  sync: (options?: { retry?: boolean }) => Promise<void>;
   dismissConflict: () => void;
 
   add: (media: AniListMediaLite | AniListMedia, status?: ListStatus) => LibraryEntry;
@@ -87,6 +88,8 @@ interface LibraryState {
   setScore: (anilistId: number, score: number | null) => void;
 
   createList: (name: string) => CustomList;
+  /** Adds lists from a backup, keeping any that are already here. */
+  restoreLists: (lists: CustomList[]) => void;
   renameList: (id: string, name: string) => void;
   deleteList: (id: string) => void;
   toggleListMembership: (anilistId: number, listId: string) => void;
@@ -158,12 +161,20 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     queueOp(entryOp(entry, origin));
   }
 
+  /**
+   * Now, or just after the copy being replaced if this device's clock is behind
+   * the one that saved it. Otherwise sync would take the edit for an old one.
+   */
+  function editTime(anilistId: number): number {
+    return Math.max(Date.now(), (get().entries[String(anilistId)]?.updatedAt ?? 0) + 1);
+  }
+
   function commit(
     entry: LibraryEntry,
     origin: SyncOrigin = 'local',
     preserveUpdatedAt = false,
   ): LibraryEntry {
-    const stamped = preserveUpdatedAt ? entry : { ...entry, updatedAt: Date.now() };
+    const stamped = preserveUpdatedAt ? entry : { ...entry, updatedAt: editTime(entry.anilistId) };
     const entries = { ...get().entries, [String(stamped.anilistId)]: stamped };
     set({ entries });
     persist(entries);
@@ -209,9 +220,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       });
     },
 
-    sync: async () => {
+    sync: async (options) => {
       const uid = get().uid;
       if (!uid) return;
+      if (options?.retry) retryStuck(uid);
       if (activeSync?.uid === uid) {
         activeSync.repeat = true;
         return;
@@ -234,6 +246,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
               ? 'Some entries were updated on another device and replaced your local changes.'
               : get().conflictWarning,
         });
+      } catch {
+        // Offline or the server is down. What was not sent is still queued.
+        if (activeSync === pass) set({ pending: pendingCount(uid) });
       } finally {
         if (activeSync === pass) {
           activeSync = null;
@@ -290,12 +305,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       if (incoming.length === 0) return;
       const origin = options.origin ?? 'local';
       const preserve = options.preserveUpdatedAt ?? false;
-      const now = Date.now();
-
       const entries = { ...get().entries };
       const ops: PendingOp[] = [];
       for (const entry of incoming) {
-        const stamped = preserve ? entry : { ...entry, updatedAt: now };
+        const stamped = preserve ? entry : { ...entry, updatedAt: editTime(entry.anilistId) };
         entries[String(stamped.anilistId)] = stamped;
         ops.push(entryOp(stamped, origin));
       }
@@ -311,6 +324,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       if (!entry) return;
 
       const snapshot = { ...entry.snapshot, ...patch };
+      // A blank count means the source does not know, not that there is none.
+      snapshot.totalEpisodes ??= entry.snapshot.totalEpisodes;
+      snapshot.totalChapters ??= entry.snapshot.totalChapters;
+      snapshot.totalVolumes ??= entry.snapshot.totalVolumes;
       // Cheap equality guard: this runs on every detail render and on every
       // airing refresh, and a no-op write would churn storage and re-render
       // the library for nothing.
@@ -341,6 +358,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     setStatus: (anilistId, status) => {
       const entry = get().entries[String(anilistId)];
       if (!entry) return;
+
+      // Tapping the list it is already in must not restart a rewatch.
+      if (entry.status === status && status !== 'COMPLETED') return;
 
       const next: LibraryEntry = { ...entry, status };
       const total = totalUnits(entry);
@@ -402,6 +422,16 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       return list;
     },
 
+    restoreLists: (incoming) => {
+      const known = new Set(get().lists.map((list) => list.id));
+      const added = incoming.filter((list) => !known.has(list.id));
+      if (added.length === 0) return;
+      const lists = [...get().lists, ...added];
+      set({ lists });
+      persistLists(lists);
+      queueOps(added.map((list) => ({ key: `list:${list.id}`, type: 'list.upsert' as const, payload: list })));
+    },
+
     renameList: (id, name) => {
       const lists = get().lists.map((list) =>
         list.id === id ? { ...list, name: name.trim() } : list,
@@ -426,7 +456,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
           const next: LibraryEntry = {
             ...entry,
             customListIds: entry.customListIds.filter((listId) => listId !== id),
-            updatedAt: Date.now(),
+            updatedAt: editTime(entry.anilistId),
           };
           entries[key] = next;
           ops.push(entryOp(next));
@@ -490,10 +520,19 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       }
       updated.status = 'COMPLETED';
       if (dated) updated.completedAt = Date.now();
-    } else if (!isActiveEntry(entry) && clamped > 0 && clamped < (total ?? Infinity)) {
+    } else if (entry.status === 'COMPLETED') {
+      if (clamped === entry.progress - 1) {
+        // Taking the last episode back undoes finishing it, rewatch included.
+        updated.status = entry.rewatches > 0 ? 'REWATCHING' : 'WATCHING';
+        updated.rewatches = Math.max(0, entry.rewatches - 1);
+        if (entry.rewatches === 0) updated.completedAt = null;
+      } else if (clamped > 0 && clamped < entry.progress) {
+        // Going back to an earlier episode is watching it again.
+        updated.status = 'REWATCHING';
+      }
+    } else if (!isActiveEntry(entry) && clamped > entry.progress) {
       // Logging an episode on a planned or dropped title resumes it.
-      updated.status = entry.status === 'COMPLETED' ? 'REWATCHING' : 'WATCHING';
-      if (updated.status === 'REWATCHING') updated.completedAt = entry.completedAt;
+      updated.status = 'WATCHING';
     }
 
     return { entry: commit(updated), previous, completed, rewatchCompleted };

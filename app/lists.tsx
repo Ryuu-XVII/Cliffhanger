@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, View } from 'react-native';
 
+import { useLibraryViewStore } from '@/features/library/hooks/useLibraryView';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { shareExport } from '@/features/data/importExport';
 import { toast } from '@/stores/toastStore';
@@ -54,6 +55,9 @@ export default function ListsScreen() {
           style: 'destructive',
           onPress: () => {
             deleteList(id);
+            // Library would stay filtered by a list that no longer exists.
+            const view = useLibraryViewStore.getState();
+            if (view.listId === id) view.setListId(null);
             toast.show('List deleted');
           },
         },
@@ -74,8 +78,12 @@ export default function ListsScreen() {
         coverImage: entry.snapshot.coverImage,
       })),
     }, null, 2);
-    await shareExport(payload, `cliffhanger-${listId}.json`, 'application/json');
-    toast.success('Private list export ready to share');
+    try {
+      await shareExport(payload, `cliffhanger-${listId}.json`, 'application/json');
+      toast.success('Private list export ready to share');
+    } catch {
+      toast.error('Could not share that list. Try again.');
+    }
   };
 
   return (

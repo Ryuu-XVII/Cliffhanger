@@ -165,7 +165,7 @@ export default function StatsScreen() {
                 }.`}
           </Text>
           <Text variant="small" colour="onSurfaceVariant">
-            Days watched counts 24 minutes an episode and 105 minutes a film.
+            Days watched uses each title’s runtime, or 24 minutes an episode and 105 a film when that isn’t known.
           </Text>
         </Section>
       </ScrollView>

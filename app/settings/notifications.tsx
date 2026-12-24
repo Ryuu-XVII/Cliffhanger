@@ -145,7 +145,8 @@ export default function NotificationSettingsScreen() {
             hint="Covers everything in Watching unless you turn a title off."
             value={settings.notificationsEnabled}
             onChange={(value) => {
-              update({ notificationsEnabled: value });
+              // Without a default of "on", nothing being watched would be covered.
+              update(value ? { notificationsEnabled: true, notifyOnAiringDefault: true } : { notificationsEnabled: false });
               if (value) {
                 void enableNotifications();
               } else {

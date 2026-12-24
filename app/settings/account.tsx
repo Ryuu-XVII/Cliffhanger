@@ -49,6 +49,7 @@ export default function AccountSettingsScreen() {
   const uid = useAuthStore((state) => state.uid);
 
   const clearSession = useLibraryStore((state) => state.clearSession);
+  const startFresh = useAuthStore((state) => state.startFresh);
   const resetSettings = useSettingsStore((state) => state.reset);
 
   const { recover } = useLocalSearchParams<{ recover?: string }>();
@@ -153,6 +154,9 @@ export default function AccountSettingsScreen() {
       resetSettings();
       await clearAniListToken();
       setAniListToken(null);
+      // Without a library to write to, everything logged from here until the next
+      // launch would be lost.
+      startFresh();
 
       toast.success(isAnonymous ? 'Your data has been deleted' : 'Account deleted');
       router.replace('/(tabs)');

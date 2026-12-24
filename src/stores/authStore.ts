@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { setAniListToken, setAniListTokenRejectedHandler } from '@/api/anilist';
 import { readJson, writeJson } from '@/api/kv';
 import { clearAniListToken, readAniListToken } from '@/data/auth';
-import { supabase, supabaseConfigured } from '@/data/supabase';
+import { storedUser, supabase, supabaseConfigured } from '@/data/supabase';
 import { toast } from '@/stores/toastStore';
 import { isGuestUid, localStore } from '@/data/localStore';
 import type { LinkedAccounts } from '@/data/models';
@@ -36,7 +36,8 @@ interface AuthState {
   setLinked: (patch: Partial<LinkedAccounts>) => void;
   markUpgradePromptShown: () => void;
   shouldPromptUpgrade: (entryCount: number) => boolean;
-  resetLocalSession: () => void;
+  /** After everything on the device is erased: a new, empty guest library. */
+  startFresh: () => void;
 }
 
 function localUid(): string {
@@ -116,6 +117,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         // library across so nothing logged before signup is lost (§5).
         if (isGuestUid(previousUid) && !isGuestUid(uid)) {
           localStore.migrate(previousUid, uid, { overwrite: false });
+          // It belongs to the account now. A copy left behind would come back at
+          // the next sign-in, undoing deletions or landing in someone else's account.
+          localStore.clear(previousUid);
           carriedGuestLibrary = true;
         }
       }
@@ -136,8 +140,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       if (user) void useLibraryStore.getState().sync();
     };
-    void supabase.auth.getUser().then(({ data }) => applySession(data.user));
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => applySession(session?.user ?? null));
+    /*
+     * Open with the account saved on this device rather than waiting to hear from
+     * the server. Offline it answers "nobody", which swapped the account's library
+     * for an empty guest one, and only after retrying for up to half a minute. If
+     * the session really has ended, a SIGNED_OUT event follows.
+     */
+    void storedUser().then((user) => {
+      if (user && !get().ready) applySession(user);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (session || event !== 'INITIAL_SESSION') {
+        applySession(session?.user ?? null);
+        return;
+      }
+      void storedUser().then((user) => {
+        // A real event may have settled it while storage was being read.
+        if (!get().ready) applySession(user);
+      });
+    });
     return () => {
       setAniListTokenRejectedHandler(null);
       listener.subscription.unsubscribe();
@@ -158,10 +179,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   shouldPromptUpgrade: (entryCount) =>
     get().isAnonymous && !get().upgradePromptShown && entryCount >= UPGRADE_PROMPT_THRESHOLD,
 
-  resetLocalSession: () => {
-    const uid = get().uid;
-    if (uid) localStore.clear(uid);
-    useLibraryStore.getState().clearSession();
+  startFresh: () => {
+    const uid = localUid();
+    const linked: LinkedAccounts = { anilist: null, mal: null };
+    writeJson(LINKED_KEY, linked);
+    set({ uid, user: null, isAnonymous: true, linked, upgradePromptShown: false });
+    adoptSession(uid);
   },
 }));
 

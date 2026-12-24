@@ -21,10 +21,13 @@ import { ScreenHeader } from '@/ui/Header';
 import { EmptyState, ErrorState } from '@/ui/States';
 import { Screen } from '@/ui/Screen';
 import { SkeletonCard } from '@/ui/Skeleton';
+import { uniqueById } from '@/utils/uniqueById';
 import { Text } from '@/ui/Text';
 
 /** Client-side scoping needs a few pages before it can look full. */
 const MIN_VISIBLE_BEFORE_AUTOFETCH = 12;
+/** Each page is a rate-limited request, so a scope that matches little has to give up. */
+const MAX_AUTOFETCH_PAGES = 10;
 
 /** Any more than this and the one-line summary starts wrapping past two rows. */
 const MAX_SUMMARY_PILLS = 4;
@@ -59,11 +62,9 @@ export default function SearchResultsScreen() {
   const studio = useStudioMedia(studioId, filters.sort);
 
   const active = studioId ? studio : search;
-  const { hasNextPage, isFetchingNextPage, isLoading, fetchNextPage } = active;
-  const rawItems = useMemo(
-    () => active.data?.pages.flatMap((page) => page.items) ?? [],
-    [active.data],
-  );
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, isLoading, fetchNextPage } = active;
+  const rawItems = useMemo(() => uniqueById(active.data?.pages), [active.data]);
+  const pageCount = active.data?.pages.length ?? 0;
 
   /*
    * F-09-adjacent: "hide what I already track". AniList has an onList argument,
@@ -78,12 +79,16 @@ export default function SearchResultsScreen() {
 
   // Scoping can empty a page entirely, which would read as "no results" while
   // more pages exist. Pull more until there is enough to look like a grid.
+  const wantsMore =
+    filters.libraryScope !== 'all' &&
+    results.length < MIN_VISIBLE_BEFORE_AUTOFETCH &&
+    pageCount < MAX_AUTOFETCH_PAGES &&
+    hasNextPage &&
+    // Asking again straight after a failure would repeat it for ever.
+    !isFetchNextPageError;
   useEffect(() => {
-    if (filters.libraryScope === 'all') return;
-    if (results.length >= MIN_VISIBLE_BEFORE_AUTOFETCH) return;
-    if (!hasNextPage || isFetchingNextPage || isLoading) return;
-    void fetchNextPage();
-  }, [filters.libraryScope, results.length, hasNextPage, isFetchingNextPage, isLoading, fetchNextPage]);
+    if (wantsMore && !isFetchingNextPage && !isLoading) void fetchNextPage();
+  }, [wantsMore, isFetchingNextPage, isLoading, pageCount, fetchNextPage]);
 
   const columns = width >= 700 ? 4 : 3;
   const cardWidth = (width - spacing.gutter * 2 - GRID_GAP * (columns - 1)) / columns;
@@ -143,9 +148,9 @@ export default function SearchResultsScreen() {
         </Text>
       ) : null}
 
-      {active.isError ? (
+      {active.isError && results.length === 0 ? (
         <ErrorState error={active.error} onRetry={() => void active.refetch()} />
-      ) : isLoading ? (
+      ) : isLoading || (wantsMore && results.length === 0) ? (
         <View
           style={{
             flexDirection: 'row',

@@ -48,7 +48,7 @@ export function SyncBanner() {
         icon="refresh"
         message={syncing ? 'Syncing your changes' : `${changeCount(pending)} waiting to sync`}
         actionLabel={syncing ? undefined : 'Sync now'}
-        onPress={syncing ? undefined : () => void sync()}
+        onPress={syncing ? undefined : () => void sync({ retry: true })}
         style={spaced}
       />
     );

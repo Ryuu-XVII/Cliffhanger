@@ -471,7 +471,8 @@ export function saveDraft(query: string, filters: SearchFilters): void {
 }
 
 export function listSavedSearches(): SavedSearch[] {
-  return readJson<SavedSearch[]>(SAVED_KEY) ?? [];
+  // One saved by an older version may lack filters added since.
+  return (readJson<SavedSearch[]>(SAVED_KEY) ?? []).map((entry) => ({ ...entry, filters: parseFilters(entry.filters) }));
 }
 
 export function saveSearch(name: string, query: string, filters: SearchFilters): SavedSearch[] {

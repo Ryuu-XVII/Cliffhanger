@@ -40,6 +40,13 @@ export interface Conflict {
   winner: 'local' | 'remote';
 }
 
+/** The connection dropped, as opposed to the server refusing the write. */
+function isConnectionError(error: unknown): boolean {
+  return /network request failed|failed to fetch|fetch failed|timed? ?out|aborted/i.test(
+    error instanceof Error ? error.message : String(error),
+  );
+}
+
 const running = new Map<string, Promise<SyncResult>>();
 
 /** Concurrent triggers for the same account share one pass. */
@@ -71,16 +78,35 @@ async function run(uid: string): Promise<SyncResult> {
     return result;
   }
 
-  for (const op of readQueue(uid)) {
+  const queue = readQueue(uid);
+  // Last write wins, so an edit made offline must not replace a later one that
+  // another device has already saved.
+  const edited = queue.filter((op) => op.type === 'entry.upsert' && op.attempts < MAX_SYNC_ATTEMPTS)
+    .map((op) => (op.payload as LibraryEntry).anilistId);
+  const versions = edited.length > 0 ? await remote.entryVersions(uid, edited) : new Map<number, number>();
+
+  for (const op of queue) {
     if (op.attempts >= MAX_SYNC_ATTEMPTS) {
       result.failed += 1;
       continue;
+    }
+    if (op.type === 'entry.upsert') {
+      const { anilistId, updatedAt } = op.payload as LibraryEntry;
+      const saved = versions.get(anilistId) ?? 0;
+      if (saved > updatedAt) {
+        removeOp(uid, op);
+        result.conflicts.push({ anilistId, localUpdatedAt: updatedAt, remoteUpdatedAt: saved, winner: 'remote' });
+        continue;
+      }
     }
     try {
       await apply(uid, op);
       removeOp(uid, op);
       result.pushed += 1;
     } catch (error) {
+      // Losing signal is not the edit's fault. Counting it would retire good
+      // edits after a few bad connections, and they would never sync.
+      if (isConnectionError(error)) throw error;
       markFailed(uid, op, error instanceof Error ? error.message : String(error));
       result.failed += 1;
     }
@@ -115,15 +141,9 @@ async function run(uid: string): Promise<SyncResult> {
 
     if (existing.updatedAt === incoming.updatedAt) continue;
 
-    const winner = existing.updatedAt > incoming.updatedAt ? 'local' : 'remote';
-    result.conflicts.push({
-      anilistId: incoming.anilistId,
-      localUpdatedAt: existing.updatedAt,
-      remoteUpdatedAt: incoming.updatedAt,
-      winner,
-    });
-
-    if (winner === 'remote') {
+    // Nothing is waiting to upload for this title, so a newer copy is just news
+    // from another device, not a conflict to warn about.
+    if (existing.updatedAt < incoming.updatedAt) {
       local[localKey] = incoming;
       result.pulled += 1;
     }
@@ -155,7 +175,11 @@ async function run(uid: string): Promise<SyncResult> {
   // settings edit that is still waiting to upload.
   const remoteProfile = await remote.pullProfile(uid);
   const settingsStore = useSettingsStore.getState();
-  if (
+  const hasRemoteSettings = Object.keys(remoteProfile?.settings ?? {}).length > 0;
+  if (!hasRemoteSettings && settingsStore.uid === uid) {
+    // A new account. The server reads these to decide who gets alerts.
+    await remote.pushSettings(uid, settingsStore.settings);
+  } else if (
     remoteProfile?.settings && settingsStore.uid === uid &&
     !readQueue(uid).some((op) => op.type === 'settings.update')
   ) {

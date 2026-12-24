@@ -26,8 +26,10 @@ export function AiringPanel({
   const subs = subAt !== null && subAt > Date.now()
     ? `Subs in ${formatCountdown(Math.floor((subAt - Date.now()) / 1000))}.`
     : null;
-  const next = nextAiring
-    ? `Episode ${nextAiring.episode} airs in ${formatCountdown(nextAiring.timeUntilAiring)}${delay ? ' as scheduled' : ''}.`
+  // From the broadcast time: timeUntilAiring was only right when it was fetched.
+  const untilNext = nextAiring ? nextAiring.airingAt - Math.floor(Date.now() / 1000) : 0;
+  const next = nextAiring && untilNext > 0
+    ? `Episode ${nextAiring.episode} airs in ${formatCountdown(untilNext)}${delay ? ' as scheduled' : ''}.`
     : null;
   const aired = info?.episodesAired && info.totalEpisodes
     ? `${info.episodesAired} of ${info.totalEpisodes} aired so far.`

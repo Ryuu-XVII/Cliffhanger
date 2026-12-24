@@ -88,7 +88,7 @@ export default function DataSettingsScreen() {
             onPress={() =>
               void run('json', async () => {
                 await shareExport(
-                  buildJsonExport(entries),
+                  buildJsonExport(entries, useLibraryStore.getState().lists),
                   'cliffhanger-library.json',
                   'application/json',
                 );
@@ -210,8 +210,9 @@ export default function DataSettingsScreen() {
           colour="onSurfaceVariant"
           style={{ paddingHorizontal: spacing.gutter, marginTop: spacing.lg }}
         >
-          Running the same import twice updates your entries in place. It never creates duplicates,
-          and an older import never overwrites a newer edit.
+          Running the same import twice updates your entries in place and never creates duplicates.
+          Backups and AniList never overwrite a newer edit. MyAnimeList files carry no edit times, so
+          their status and progress replace yours.
         </Text>
         </Stagger>
       </ScrollView>

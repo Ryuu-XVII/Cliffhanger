@@ -91,6 +91,13 @@ export function markFailed(uid: string, version: OpVersion, error: string): void
   writeQueue(uid, queue);
 }
 
+/** Gives ops that ran out of attempts another go, for when the user asks. */
+export function retryStuck(uid: string): void {
+  const queue = readQueue(uid);
+  if (!queue.some((op) => op.attempts >= MAX_SYNC_ATTEMPTS)) return;
+  writeQueue(uid, queue.map((op) => (op.attempts >= MAX_SYNC_ATTEMPTS ? { ...op, attempts: 0 } : op)));
+}
+
 export function clearQueue(uid: string): void {
   writeQueue(uid, []);
 }

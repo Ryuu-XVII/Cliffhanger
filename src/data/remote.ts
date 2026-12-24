@@ -7,6 +7,17 @@ function fail(error: { message: string } | null): void { if (error) throw new Er
 export async function pushEntry(uid: string, entry: LibraryEntry): Promise<void> {
   const { error } = await supabase.from('entries').upsert({ user_id: uid, anilist_id: entry.anilistId, data: entry, updated_at: entry.updatedAt }); fail(error);
 }
+/** When each of these titles was last edited on any device. Missing ones are left out. */
+export async function entryVersions(uid: string, ids: number[]): Promise<Map<number, number>> {
+  const versions = new Map<number, number>();
+  for (let index = 0; index < ids.length; index += 200) {
+    const { data, error } = await supabase.from('entries').select('anilist_id,updated_at')
+      .eq('user_id', uid).in('anilist_id', ids.slice(index, index + 200));
+    fail(error);
+    for (const row of data ?? []) versions.set(row.anilist_id as number, Number(row.updated_at));
+  }
+  return versions;
+}
 export async function deleteEntry(uid: string, anilistId: number): Promise<void> {
   const { error } = await supabase.from('entries').delete().eq('user_id', uid).eq('anilist_id', anilistId); fail(error);
 }

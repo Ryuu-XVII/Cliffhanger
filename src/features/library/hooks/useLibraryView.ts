@@ -107,6 +107,7 @@ export function selectLibraryView(
   entries: Record<string, LibraryEntry>,
   options: LibraryViewOptions,
   language: TitleLanguage,
+  nowSeconds = Date.now() / 1000,
 ): { entries: LibraryEntry[]; total: number } {
   const { status, sort, descending, listId, genre, mediaType, query } = options;
 
@@ -142,7 +143,7 @@ export function selectLibraryView(
    */
   const direction = descending ? -1 : 1;
   const sorted = filtered.sort((a, b) => {
-    const missing = rankMissing(a, b, sort);
+    const missing = rankMissing(a, b, sort, nowSeconds);
     if (missing !== 0) return missing;
     return compare(a, b, sort, language) * direction;
   });
@@ -170,8 +171,12 @@ export function useLibraryView(): {
 }
 
 /** Entries a sort key cannot rank sink to the bottom whichever way it points. */
-function rankMissing(a: LibraryEntry, b: LibraryEntry, sort: SortKey): number {
-  if (sort === 'airing') return blank(a.snapshot.nextAiringAt) - blank(b.snapshot.nextAiringAt);
+function rankMissing(a: LibraryEntry, b: LibraryEntry, sort: SortKey, nowSeconds: number): number {
+  if (sort === 'airing') {
+    // A broadcast that has been and gone says nothing about the next one.
+    const upcoming = ({ snapshot }: LibraryEntry) => ((snapshot.nextAiringAt ?? 0) > nowSeconds ? 0 : 1);
+    return upcoming(a) - upcoming(b);
+  }
   if (sort === 'score') return blank(a.score) - blank(b.score);
   return 0;
 }

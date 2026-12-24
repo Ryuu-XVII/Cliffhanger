@@ -1,6 +1,6 @@
 import './webCrypto';
 
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type User } from '@supabase/supabase-js';
 
 import { sessionStorage } from './sessionStorage';
 
@@ -23,3 +23,18 @@ export const supabase = createClient(url || 'https://placeholder.supabase.co', k
     detectSessionInUrl: false,
   },
 });
+
+/**
+ * The account saved on this device, read without the network. Supabase reports
+ * "no session" when an expired token cannot be refreshed offline, but it keeps
+ * the session stored, so the person is still signed in.
+ */
+export async function storedUser(): Promise<User | null> {
+  try {
+    const { storageKey } = supabase.auth as unknown as { storageKey: string };
+    const saved = JSON.parse((await sessionStorage.getItem(storageKey)) ?? 'null') as { user?: User } | null;
+    return saved?.user?.id ? saved.user : null;
+  } catch {
+    return null;
+  }
+}

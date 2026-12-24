@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Keyboard, Pressable, View } from 'react-native';
 
+import { describeError } from '@/api/errors';
 import { SEARCH_DEBOUNCE_MS, useDebounced, useGenres, useMediaTags, useStudioSearch } from '@/api/hooks';
 import { Enter } from '@/motion';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -374,6 +375,8 @@ function Studio({ filters, needle, onPick }: {
       </Text>
       {!ready ? null : results.isLoading ? (
         <BlockLoader />
+      ) : results.isError ? (
+        <Text variant="body" colour="onSurfaceVariant">{describeError(results.error).detail}</Text>
       ) : (results.data?.length ?? 0) === 0 ? (
         <Text variant="body" colour="onSurfaceVariant">{`No studios match “${settled.trim()}”.`}</Text>
       ) : (

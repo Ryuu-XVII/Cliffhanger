@@ -19,6 +19,7 @@ export const TTL = {
 } as const;
 
 const PREFIX = 'cache:';
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface Envelope<T> {
   data: T;
@@ -62,8 +63,14 @@ export function cacheEvictExpired(): number {
   for (const key of kv().getAllKeys()) {
     if (!key.startsWith(PREFIX)) continue;
     const envelope = readJson<Envelope<unknown>>(key);
-    // Anything older than the longest tier is dead weight regardless of TTL.
-    if (!envelope || envelope.fetchedAt < now - TTL.finishedTitle) {
+    // Anything older than the longest tier is dead weight regardless of TTL, and
+    // a day-old schedule or search will not be asked for by the same key again.
+    const shortLived = /^cache:(anilist:(airing|search|studio-search)|daily-)/.test(key);
+    if (
+      !envelope ||
+      envelope.fetchedAt < now - TTL.finishedTitle ||
+      (shortLived && envelope.expiresAt < now - DAY_MS)
+    ) {
       kv().delete(key);
       removed += 1;
     }

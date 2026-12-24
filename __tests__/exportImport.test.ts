@@ -1,4 +1,5 @@
-import { buildJsonExport, buildMalXmlExport, parseMalXml } from '@/features/data/importExport';
+import { buildJsonExport, buildMalXmlExport, importFromJson, parseMalXml } from '@/features/data/importExport';
+import { useLibraryStore } from '@/stores/libraryStore';
 import type { LibraryEntry } from '@/data/models';
 
 // The export builders are pure; stubbing the sync module keeps the Firebase
@@ -65,6 +66,19 @@ describe('export (F-21)', () => {
       rewatches: 2,
       notes: 'Watched with my brother',
     });
+  });
+
+  it('brings dates and custom lists back', () => {
+    const [row] = parseMalXml(buildMalXmlExport([entry]));
+    expect(row?.completedAt).toBe(entry.completedAt);
+    const list = { id: 'list-1', name: 'Comfort', order: 0, createdAt: 1 };
+    useLibraryStore.getState().hydrate('local-import');
+    importFromJson(buildJsonExport([{ ...entry, customListIds: ['list-1'] }], [list]));
+    expect(useLibraryStore.getState().lists).toEqual([list]);
+    expect(useLibraryStore.getState().entries['21']?.customListIds).toEqual(['list-1']);
+    // Older backups have no lists at all.
+    const { lists: _none, ...old } = JSON.parse(buildJsonExport([entry]));
+    expect(() => importFromJson(JSON.stringify(old))).not.toThrow();
   });
 
   it('ignores malformed rows rather than throwing', () => {

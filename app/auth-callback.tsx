@@ -1,11 +1,10 @@
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { useAuthStore } from '@/stores/authStore';
 import { spacing } from '@/theme/tokens';
 import { BlockLoader } from '@/fx/BlockLoader';
-import { useTheme } from '@/theme/ThemeProvider';
 import { Button } from '@/ui/Button';
 import { Screen } from '@/ui/Screen';
 import { Text } from '@/ui/Text';
@@ -29,19 +28,21 @@ const GIVE_UP_AFTER_MS = 6000;
 
 export default function AuthCallbackScreen() {
   const router = useRouter();
-  const { colors } = useTheme();
   const isAnonymous = useAuthStore((state) => state.isAnonymous);
   const ready = useAuthStore((state) => state.ready);
   const [timedOut, setTimedOut] = useState(false);
 
   const signedIn = ready && !isAnonymous;
+  // A password reset opens its form over this screen. Moving on from underneath
+  // would replace that form, so wait until this is what is showing.
+  const focused = useIsFocused();
 
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn || !focused) return;
     // Brief pause so "You're signed in" is legible instead of an instant cut.
     const timer = setTimeout(() => router.replace('/(tabs)/profile'), CONFIRMATION_DWELL_MS);
     return () => clearTimeout(timer);
-  }, [signedIn, router]);
+  }, [signedIn, focused, router]);
 
   useEffect(() => {
     const timer = setTimeout(() => setTimedOut(true), GIVE_UP_AFTER_MS);

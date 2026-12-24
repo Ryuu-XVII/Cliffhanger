@@ -82,3 +82,40 @@ describe('typed dates', () => {
     }
   });
 });
+
+describe('changing your mind', () => {
+  it('takes back a mistaken last episode without inventing a rewatch', () => {
+    store().add(media, 'WATCHING');
+    store().setProgress(1, 12);
+    expect(store().setProgress(1, 11).entry).toMatchObject({ status: 'WATCHING', completedAt: null, rewatches: 0 });
+    expect(store().increment(1).entry).toMatchObject({ status: 'COMPLETED', rewatches: 0 });
+
+    store().setStatus(1, 'REWATCHING');
+    store().setProgress(1, 12);
+    expect(store().setProgress(1, 11).entry).toMatchObject({ status: 'REWATCHING', rewatches: 0 });
+    expect(store().increment(1).entry).toMatchObject({ status: 'COMPLETED', rewatches: 1 });
+    expect(store().setProgress(1, 3).entry).toMatchObject({ status: 'REWATCHING', rewatches: 1 });
+  });
+
+  it('keeps rewatch progress when its own list is tapped again', () => {
+    store().add(media, 'COMPLETED');
+    store().setStatus(1, 'REWATCHING');
+    store().setProgress(1, 7);
+    store().setStatus(1, 'REWATCHING');
+    expect(store().entries['1']?.progress).toBe(7);
+  });
+
+  it('does not resume a dropped title when its count is lowered', () => {
+    store().add(media, 'WATCHING');
+    store().setProgress(1, 5);
+    store().setStatus(1, 'DROPPED');
+    expect(store().setProgress(1, 4).entry?.status).toBe('DROPPED');
+    expect(store().increment(1).entry?.status).toBe('WATCHING');
+  });
+
+  it('keeps a known episode count when a source leaves it blank', () => {
+    store().add(media, 'WATCHING');
+    store().refreshSnapshot(1, { totalEpisodes: null, airingStatus: 'FINISHED' });
+    expect(store().entries['1']?.snapshot).toMatchObject({ totalEpisodes: 12, airingStatus: 'FINISHED' });
+  });
+});

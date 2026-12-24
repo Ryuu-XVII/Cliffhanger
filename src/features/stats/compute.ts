@@ -4,9 +4,8 @@ import type { LibraryEntry, ListStatus } from '@/data/models';
  * F-19. Everything is derived from local entries, so stats work offline and
  * cost nothing in API budget (§12).
  *
- * Episode duration is not in the snapshot, so days-watched uses a 24-minute
- * average for TV-shaped formats and 105 minutes for films. That is an estimate
- * and the UI says so rather than presenting it as fact.
+ * Time uses each title's own runtime. Where that is unknown it assumes 24
+ * minutes an episode and 105 a film, and the UI says so.
  */
 
 const MINUTES_PER_EPISODE = 24;
@@ -72,7 +71,7 @@ export function computeStats(entries: LibraryEntry[]): LibraryStats {
       chaptersRead += units;
     } else {
       episodesWatched += units;
-      minutesWatched += units * (isMovie ? MINUTES_PER_MOVIE : MINUTES_PER_EPISODE);
+      minutesWatched += units * (entry.snapshot.episodeMinutes || (isMovie ? MINUTES_PER_MOVIE : MINUTES_PER_EPISODE));
     }
 
     if (entry.score !== null) {

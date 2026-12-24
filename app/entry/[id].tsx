@@ -44,6 +44,7 @@ export default function EditEntryScreen() {
   const entry = useLibraryStore((state) => state.entries[String(anilistId)] ?? null);
   const lists = useLibraryStore((state) => state.lists);
   const update = useLibraryStore((state) => state.update);
+  const restore = useLibraryStore((state) => state.restore);
   const setStatus = useLibraryStore((state) => state.setStatus);
   const setScore = useLibraryStore((state) => state.setScore);
   const toggleListMembership = useLibraryStore((state) => state.toggleListMembership);
@@ -81,6 +82,13 @@ export default function EditEntryScreen() {
     const timer = setTimeout(() => update(anilistId, { notes }), 500);
     return () => clearTimeout(timer);
   }, [notes, entry, anilistId, update]);
+
+  // Closing the sheet inside that half second must not lose the last words.
+  const unsaved = useRef<string | null>(null);
+  unsaved.current = entry && notesOwner.current === anilistId && notes !== entry.notes ? notes : null;
+  useEffect(() => () => {
+    if (unsaved.current !== null) update(anilistId, { notes: unsaved.current });
+  }, [anilistId, update]);
 
   if (!entry) {
     return (
@@ -147,8 +155,9 @@ export default function EditEntryScreen() {
                 label={STATUS_LABELS[status]}
                 selected={entry.status === status}
                 onPress={() => {
+                  if (entry.status === status) return;
                   setStatus(anilistId, status);
-                  toast.show(`Moved to ${STATUS_LABELS[status].toLowerCase()}`, 'success');
+                  toast.undo(`Moved to ${STATUS_LABELS[status].toLowerCase()}`, () => restore(entry));
                 }}
               />
             ))}
@@ -299,6 +308,11 @@ function DateField({ label, value, onChange }: {
     }
     onChange(parsed);
   };
+
+  // Leaving the screen with the cursor still in the field sends no blur.
+  const latest = useRef(save);
+  latest.current = save;
+  useEffect(() => () => latest.current(), []);
 
   return (
     <Field

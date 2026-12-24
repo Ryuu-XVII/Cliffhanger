@@ -7,12 +7,14 @@ import { useDiscoverShelfBrowse, useGenreShelf, useSeasonBrowse, type DiscoverSh
 import type { AniListSeason } from '@/api/anilist/types';
 import { MediaCard } from '@/features/catalogue/MediaCard';
 import {
+  SEASONS,
   currentSeason,
   nextSeason,
   previousSeason,
   seasonLabel,
   type SeasonRef,
 } from '@/utils/season';
+import { uniqueById } from '@/utils/uniqueById';
 import { Enter } from '@/motion';
 import { aspect, spacing } from '@/theme/tokens';
 import { BlockLoader } from '@/fx/BlockLoader';
@@ -60,7 +62,7 @@ export default function SeasonScreen() {
 
   const [ref, setRef] = useState<SeasonRef>(() => {
     const fallback = currentSeason();
-    const season = typeof params.season === 'string' ? (params.season as AniListSeason) : fallback.season;
+    const season = typeof params.season === 'string' ? SEASONS.find((item) => item === params.season) ?? fallback.season : fallback.season;
     const year = Number(params.year);
     return {
       season,
@@ -73,9 +75,9 @@ export default function SeasonScreen() {
   const shelfQuery = useDiscoverShelfBrowse(shelf);
 
   const items = useMemo(() => {
-    if (shelf) return shelfQuery.data?.pages.flatMap((page) => page.items) ?? [];
-    if (genre) return genreQuery.data?.pages.flatMap((page) => page.items) ?? [];
-    return seasonQuery.data?.pages.flatMap((page) => page.items) ?? [];
+    if (shelf) return uniqueById(shelfQuery.data?.pages);
+    if (genre) return uniqueById(genreQuery.data?.pages);
+    return uniqueById(seasonQuery.data?.pages);
   }, [shelf, shelfQuery.data, genre, genreQuery.data, seasonQuery.data]);
 
   function activeQuery() {
@@ -117,7 +119,7 @@ export default function SeasonScreen() {
         </View>
       )}
 
-      {isError ? (
+      {isError && items.length === 0 ? (
         <ErrorState error={error} onRetry={() => void refetch()} />
       ) : isLoading ? (
         <View

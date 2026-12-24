@@ -109,28 +109,42 @@ export async function flushCrashReports(): Promise<void> {
     // on the device until the account is upgraded.
     if (!data.user) return;
 
-    const { error } = await supabase.from('crash_reports').insert(
-      queued.map((report) => ({
-        id: report.id,
-        user_id: data.user!.id,
-        message: report.message,
-        stack: report.stack,
-        severity: report.severity,
-        source: report.source,
-        context: report.context,
-        app_version: report.appVersion,
-        platform: report.platform,
-        occurred_at: new Date(report.occurredAt).toISOString(),
-      })),
-    );
-    if (error) return;
+    const rows = queued.map((report) => ({
+      id: report.id,
+      user_id: data.user!.id,
+      message: report.message,
+      stack: report.stack,
+      severity: report.severity,
+      source: report.source,
+      context: report.context,
+      app_version: report.appVersion,
+      platform: report.platform,
+      occurred_at: new Date(report.occurredAt).toISOString(),
+    }));
 
-    // Only drop what was actually uploaded; anything captured mid-flight stays.
-    const uploaded = new Set(queued.map((report) => report.id));
+    // Only drop what was actually dealt with; anything captured mid-flight stays.
+    const uploaded = new Set<string>();
+    const { error } = await supabase.from('crash_reports').insert(rows);
+    if (!error) {
+      for (const row of rows) uploaded.add(row.id);
+    } else if (isRefused(error)) {
+      // One report the table will never take, or already has, fails the whole
+      // batch. Sent one by one, it cannot hold the others back for good.
+      for (const row of rows) {
+        const { error: rowError } = await supabase.from('crash_reports').insert([row]);
+        if (!rowError || isRefused(rowError)) uploaded.add(row.id);
+      }
+    }
+    if (uploaded.size === 0) return;
     writeQueue(readQueue().filter((report) => !uploaded.has(report.id)));
   } catch {
     /* Offline or transient - the queue survives for the next attempt. */
   }
+}
+
+/** SQLSTATE class 23: a duplicate or a broken constraint, which no retry fixes. */
+function isRefused(error: { code?: string }): boolean {
+  return error.code?.startsWith('23') ?? false;
 }
 
 /** Backs the diagnostics list in Settings, so a user can see what was sent. */

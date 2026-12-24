@@ -121,3 +121,8 @@ describe('library stats', () => {
     expect(stats.minutesWatched).toBe(105);
   });
 });
+
+it('counts time by each title\'s own runtime', () => {
+  const short = entry({ progress: 10, rewatches: 0 });
+  expect(computeStats([{ ...short, snapshot: { ...short.snapshot, episodeMinutes: 3 } }]).minutesWatched).toBe(30);
+});

@@ -101,7 +101,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }
     const saved = localStore.readSettings(uid);
     const merged = saved ? { ...DEFAULT_SETTINGS, ...saved } : { ...get().settings, dailyRecommendationPush: false };
-    const { settings, migrated } = applyDefaultMigrations(merged, uid);
+    // Only settings an older version saved need correcting. Someone new to this
+    // device has just chosen theirs, and the "correction" would undo that and
+    // then upload it over what the account already had.
+    const corrected = applyDefaultMigrations(merged, uid);
+    const { settings, migrated } = saved ? corrected : { settings: merged, migrated: false };
     set({ uid, settings });
     localStore.writeSettings(uid, settings);
 

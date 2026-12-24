@@ -78,7 +78,8 @@ export default function Onboarding() {
         setNotifChoice('declined');
         return;
       }
-      void syncAiringNotifications();
+      // Offline is fine here; the next launch schedules them.
+      void syncAiringNotifications().catch(() => undefined);
       setNotifChoice('enabled');
     } finally {
       setNotifBusy(false);

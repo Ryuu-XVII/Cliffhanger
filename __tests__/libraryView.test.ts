@@ -68,13 +68,18 @@ describe('airing date ordering', () => {
   const never = entry({ anilistId: 3 });
 
   it('leads with the next episode, not with titles that are not airing', () => {
-    const view = selectLibraryView(library(soon, later, never), { ...base, sort: 'airing', descending: false }, 'english');
+    const view = selectLibraryView(library(soon, later, never), { ...base, sort: 'airing', descending: false }, 'english', 50);
     expect(ids(view.entries)).toEqual([1, 2, 3]);
   });
 
   it('keeps unrankable entries last when the direction flips', () => {
-    const view = selectLibraryView(library(soon, later, never), { ...base, sort: 'airing', descending: true }, 'english');
+    const view = selectLibraryView(library(soon, later, never), { ...base, sort: 'airing', descending: true }, 'english', 50);
     expect(ids(view.entries)).toEqual([2, 1, 3]);
+  });
+
+  it('puts a broadcast that has already gone with the ones that have none', () => {
+    const view = selectLibraryView(library(soon, later, never), { ...base, sort: 'airing', descending: false }, 'english', 500);
+    expect(ids(view.entries)[0]).toBe(2);
   });
 
   it('does the same for unscored entries on a score sort', () => {

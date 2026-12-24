@@ -163,7 +163,14 @@ export function applyAuthUrl(url: string): Promise<AuthLinkResult> {
   if (!code) return Promise.resolve('none');
   // On Android the same redirect reaches both the OAuth caller and the global
   // link listener. A code works once, so both share a single exchange.
-  if (lastExchange?.code !== code) lastExchange = { code, result: exchangeCode(code) };
+  if (lastExchange?.code !== code) {
+    const exchange = { code, result: exchangeCode(code) };
+    lastExchange = exchange;
+    // A failure is not worth remembering: the link may have been opened offline.
+    exchange.result.catch(() => {
+      if (lastExchange === exchange) lastExchange = null;
+    });
+  }
   return lastExchange.result;
 }
 

@@ -108,10 +108,14 @@ function page<T>(result: AniListPage<T> | null | undefined, currentPage: number)
   };
 }
 
-/** FuzzyDateInt is YYYYMMDD packed into an Int. */
-function fuzzyDateInt(year: number, month: number, day: number): number {
-  return year * 10000 + month * 100 + day;
-}
+/*
+ * AniList's _greater and _lesser arguments leave the bound itself out for
+ * episodes, chapters and dates (checked against the live API), while every
+ * filter here includes both ends. "1-12 episodes" used to hide every 12
+ * episode show. averageScore_greater does include its bound.
+ */
+const above = (value: number | undefined) => (value === undefined ? undefined : value - 1);
+const below = (value: number | undefined) => (value === undefined ? undefined : value + 1);
 
 function nonEmpty(values: string[] | undefined): string[] | undefined {
   return values && values.length > 0 ? values : undefined;
@@ -182,11 +186,12 @@ export async function searchMedia(params: SearchParams): Promise<Paged<AniListMe
 
   // A range is expressed as start-date bounds; a single year keeps using
   // seasonYear so it can pair with a season.
-  const startDateGreater = yearFrom ? fuzzyDateInt(yearFrom, 1, 1) : undefined;
-  const startDateLesser = yearTo ? fuzzyDateInt(yearTo, 12, 31) : undefined;
+  // Dates are YYYYMMDD, and one with only a year ends in 0000.
+  const startDateGreater = yearFrom ? yearFrom * 10000 - 1 : undefined;
+  const startDateLesser = yearTo ? (yearTo + 1) * 10000 : undefined;
 
   const key = [
-    'anilist:search',
+    'anilist:search:v2',
     type,
     trimmed.toLowerCase(),
     pageNumber,
@@ -232,10 +237,10 @@ export async function searchMedia(params: SearchParams): Promise<Paged<AniListMe
       startDate_lesser: startDateLesser,
       averageScore_greater: minScore ?? undefined,
       // One "unit count" filter, routed to whichever pair the type uses.
-      episodes_greater: type === 'ANIME' ? (minEpisodes ?? undefined) : undefined,
-      episodes_lesser: type === 'ANIME' ? (maxEpisodes ?? undefined) : undefined,
-      chapters_greater: type === 'MANGA' ? (minEpisodes ?? undefined) : undefined,
-      chapters_lesser: type === 'MANGA' ? (maxEpisodes ?? undefined) : undefined,
+      episodes_greater: type === 'ANIME' ? above(minEpisodes) : undefined,
+      episodes_lesser: type === 'ANIME' ? below(maxEpisodes) : undefined,
+      chapters_greater: type === 'MANGA' ? above(minEpisodes) : undefined,
+      chapters_lesser: type === 'MANGA' ? below(maxEpisodes) : undefined,
       duration_lesser: type === 'ANIME' ? (maxDuration ?? undefined) : undefined,
       source_in: nonEmpty(source),
       countryOfOrigin: countryOfOrigin ?? undefined,
@@ -287,6 +292,11 @@ export function relaxQuery(trimmed: string): string | null {
   return words.slice(0, -1).join(' ') || null;
 }
 
+/** Nothing about it can change any more: no next episode, no new count. */
+export function isSettled(media: Pick<AniListMediaLite, 'status'>): boolean {
+  return media.status === 'FINISHED' || media.status === 'CANCELLED';
+}
+
 /** F-02. Finished series get the 30-day tier (§4.5.2). */
 export async function getMedia(id: number): Promise<AniListMedia> {
   const key = `anilist:media:${id}`;
@@ -296,10 +306,8 @@ export async function getMedia(id: number): Promise<AniListMedia> {
     // A series that can never change again earns the long tier. This has to be
     // decided here rather than by re-stamping inside the fetcher, which
     // withCache would then overwrite with the tier it was handed.
-    (media: AniListMedia) =>
-      media.status === 'FINISHED' || media.status === 'CANCELLED'
-        ? TTL.finishedTitle
-        : TTL.title,
+    // Anything else carries a next episode that is wrong within the week.
+    (media: AniListMedia) => (isSettled(media) ? TTL.finishedTitle : TTL.airing),
     async () => {
       const data = await anilistRequest<{ Media: AniListMedia | null }>(
         MEDIA_DETAIL_QUERY,

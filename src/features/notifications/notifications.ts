@@ -9,7 +9,7 @@ import { isActiveEntry } from '@/data/models';
 import { resolveTitle } from '@/data/titles';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { isWithinQuietHours } from '@/utils/time';
+import { airingWindow, isWithinQuietHours } from '@/utils/time';
 import { palette } from '@/theme/tokens';
 import { supabase } from '@/data/supabase';
 import { isSigningOut, PUSH_REGISTRATION_KEY, PUSH_SCHEDULE_KEY, PUSH_TOKEN_KEY, savePushRegistration } from '@/data/auth';
@@ -36,7 +36,7 @@ import { isDailyDate } from '../../../supabase/functions/_shared/recommendations
  * server skips anything already covered - see reportLocalScheduleHorizon.
  */
 
-const SCHEDULE_WINDOW_SECONDS = 7 * 24 * 3600;
+const SCHEDULE_WINDOW_HOURS = 7 * 24;
 /** A week of airings never fills this many pages; the cap is a runaway guard. */
 const MAX_SCHEDULE_PAGES = 10;
 
@@ -276,8 +276,7 @@ async function runScheduling(options: { requestPermission?: boolean }): Promise<
   }
 
   const watched = new Map(entries.map((entry) => [entry.anilistId, entry]));
-  const from = Math.floor(Date.now() / 1000);
-  const to = from + SCHEDULE_WINDOW_SECONDS;
+  const { from, to } = airingWindow(SCHEDULE_WINDOW_HOURS);
 
   const scheduleItems = [] as Awaited<ReturnType<typeof getAiringSchedule>>['items'];
   for (let schedulePage = 1; schedulePage <= MAX_SCHEDULE_PAGES; schedulePage += 1) {
@@ -292,7 +291,7 @@ async function runScheduling(options: { requestPermission?: boolean }): Promise<
 
   for (const item of scheduleItems) {
     const media = item.media;
-    if (!media) continue;
+    if (!media || item.airingAt * 1000 <= Date.now()) continue;
 
     const entry = watched.get(media.id);
     if (!entry) continue;

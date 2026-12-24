@@ -8,9 +8,9 @@ import {
   hasAniListToken,
   saveMediaListEntry,
 } from '@/api/anilist';
-import { LIST_STATUSES, type LibraryEntry, type ListStatus } from '@/data/models';
+import { LIST_STATUSES, type CustomList, type LibraryEntry, type ListStatus } from '@/data/models';
 import { fromAniListStatus, toAniListStatus, toSnapshot } from '@/data/transforms';
-import { fuzzyDateToTimestamp, timestampToFuzzyDate } from '@/utils/time';
+import { fuzzyDateToTimestamp, parseIsoDay, timestampToFuzzyDate } from '@/utils/time';
 import { useLibraryStore } from '@/stores/libraryStore';
 
 /**
@@ -31,15 +31,18 @@ export interface ExportPayload {
   exportedAt: string;
   entryCount: number;
   entries: LibraryEntry[];
+  /** Missing from backups made before 1.0.8. */
+  lists?: CustomList[];
 }
 
-export function buildJsonExport(entries: LibraryEntry[]): string {
+export function buildJsonExport(entries: LibraryEntry[], lists: CustomList[] = []): string {
   const payload: ExportPayload = {
     format: 'cliffhanger-library',
     version: 1,
     exportedAt: new Date().toISOString(),
     entryCount: entries.length,
     entries,
+    lists,
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -84,7 +87,7 @@ export function buildMalXmlExport(entries: LibraryEntry[]): string {
     '<myanimelist>',
     '  <myinfo>',
     '    <user_export_type>1</user_export_type>',
-    `    <user_total_anime>${entries.length}</user_total_anime>`,
+    `    <user_total_anime>${entries.filter((entry) => entry.mediaType === 'ANIME').length}</user_total_anime>`,
     '  </myinfo>',
     anime,
     '</myanimelist>',
@@ -186,10 +189,13 @@ export async function importFromAniList(): Promise<ImportResult> {
   const result: ImportResult = { added: 0, updated: 0, skipped: 0 };
   const incoming: LibraryEntry[] = [];
 
-  for (const list of lists) {
-    if (list.isCustomList) continue;
-
+  // A title can be on several custom lists as well as its status list, or on a
+  // custom list alone when AniList is told to hide it from the status ones.
+  const seen = new Set<number>();
+  for (const list of [...lists].sort((a, b) => Number(a.isCustomList) - Number(b.isCustomList))) {
     for (const remote of list.entries) {
+      if (remote.media && seen.has(remote.media.id)) continue;
+      if (remote.media) seen.add(remote.media.id);
       const media = remote.media;
       if (!media) {
         result.skipped += 1;
@@ -288,6 +294,8 @@ export function importFromJson(raw: string): ImportResult {
     else result.added += 1;
   }
 
+  // Before the entries, which refer to them.
+  store.restoreLists((Array.isArray(payload.lists) ? payload.lists : []).flatMap(sanitiseImportedList));
   store.restoreMany(incoming, { preserveUpdatedAt: true });
   return result;
 }
@@ -336,6 +344,7 @@ function sanitiseImportedEntry(value: unknown): LibraryEntry | null {
       coverImage: snapshot?.coverImage ?? null,
       bannerImage: snapshot?.bannerImage ?? null,
       totalEpisodes: snapshot?.totalEpisodes ?? null,
+      episodeMinutes: snapshot?.episodeMinutes ?? null,
       format: snapshot?.format ?? null,
       airingStatus: snapshot?.airingStatus ?? null,
       nextAiringAt: snapshot?.nextAiringAt ?? null,
@@ -347,7 +356,20 @@ function sanitiseImportedEntry(value: unknown): LibraryEntry | null {
   };
 }
 
+function sanitiseImportedList(value: unknown): CustomList[] {
+  const raw = (value && typeof value === 'object' ? value : {}) as Partial<CustomList>;
+  if (typeof raw.id !== 'string' || !raw.id || typeof raw.name !== 'string' || !raw.name.trim()) return [];
+  return [{
+    id: raw.id,
+    name: raw.name.trim(),
+    order: Number(raw.order) || 0,
+    createdAt: Number(raw.createdAt) || Date.now(),
+  }];
+}
+
 interface ParsedMalEntry {
+  startedAt: number | null;
+  completedAt: number | null;
   malId: number;
   title: string;
   progress: number;
@@ -378,6 +400,8 @@ export function parseMalXml(xml: string): ParsedMalEntry[] {
       status: tag(block, 'my_status'),
       rewatches: Number(tag(block, 'my_times_watched')) || 0,
       notes: tag(block, 'my_comments'),
+      startedAt: parseIsoDay(tag(block, 'my_start_date')),
+      completedAt: parseIsoDay(tag(block, 'my_finish_date')),
     });
   }
 
@@ -447,11 +471,12 @@ export async function importFromMalXml(xml: string): Promise<ImportResult & { un
       mediaType: match.type === 'MANGA' ? 'MANGA' : 'ANIME',
       status: fromMalStatus(row.status),
       progress: row.progress,
-      score: row.score > 0 ? row.score * 10 : null,
-      rewatches: row.rewatches,
-      notes: row.notes,
-      startedAt: existing?.startedAt ?? null,
-      completedAt: existing?.completedAt ?? null,
+      // A blank in the file is something MAL was never told, not a reason to erase it here.
+      score: row.score > 0 ? row.score * 10 : (existing?.score ?? null),
+      rewatches: row.rewatches || (existing?.rewatches ?? 0),
+      notes: row.notes || (existing?.notes ?? ''),
+      startedAt: row.startedAt ?? existing?.startedAt ?? null,
+      completedAt: row.completedAt ?? existing?.completedAt ?? null,
       updatedAt: Date.now(),
       customListIds: existing?.customListIds ?? [],
       notify: existing?.notify ?? null,
