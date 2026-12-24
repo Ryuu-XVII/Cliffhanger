@@ -53,10 +53,9 @@ export function LibraryRow({ entry }: { entry: LibraryEntry }) {
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === 'longpress') openQuickAddForEntry(entry);
       }}
-      scaleTo={0.985}
-      rotateTo={0}
+      nativeFeedback
+      haptic={false}
       radiusFrom={radii.lg}
-      radiusTo={radii.lg}
       accessibilityLabel={`${title}, ${noun} ${entry.progress}${total ? ` of ${total}` : ''}`}
       style={{
         flexDirection: 'row',

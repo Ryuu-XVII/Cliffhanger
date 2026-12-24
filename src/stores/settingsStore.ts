@@ -100,7 +100,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       return;
     }
     const saved = localStore.readSettings(uid);
-    const merged = saved ? { ...DEFAULT_SETTINGS, ...saved } : get().settings;
+    const merged = saved ? { ...DEFAULT_SETTINGS, ...saved } : { ...get().settings, dailyRecommendationPush: false };
     const { settings, migrated } = applyDefaultMigrations(merged, uid);
     set({ uid, settings });
     localStore.writeSettings(uid, settings);

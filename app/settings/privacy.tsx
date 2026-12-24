@@ -41,7 +41,8 @@ export default function PrivacyScreen() {
         <Para>
           Your library, progress, scores, notes, custom lists and settings are written to this
           device first and always. The app is fully usable offline and without an account, and in
-          that mode none of it is transmitted anywhere.
+          that mode your library stays on this device. Daily picks may look up individual titles
+          in AniList to find related anime.
         </Para>
 
         <Heading>What is stored on our servers</Heading>
@@ -51,8 +52,10 @@ export default function PrivacyScreen() {
           security: your rows are readable and writable only by your own authenticated account.
         </Para>
         <Para>
-          If you enable airing notifications, we also store a push token for each device and its
-          timezone offset, so an episode alert can reach you at a sensible local hour.
+          We use your synced library, scores and progress to generate daily recommendations.
+          Daily lists and episode push history are kept on our servers for up to 90 days.
+          If you enable notifications, we store your device push token and timezone offset so
+          alerts can reach you during local waking hours.
         </Para>
 
         <Heading>Crash reports</Heading>
@@ -79,8 +82,8 @@ export default function PrivacyScreen() {
         </Para>
         <Para>
           Push notifications are delivered through Expo's push service and Google's Firebase Cloud
-          Messaging, which receive the notification content and your push token in order to deliver
-          the message.
+          Messaging, which receive the notification content, routing information and your push
+          token to deliver and open the alert.
         </Para>
 
         <Heading>Your rights</Heading>

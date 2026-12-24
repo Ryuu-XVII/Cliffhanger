@@ -77,6 +77,11 @@ The app talks to Supabase project `sturyqkojzjlxmnxmvud` (`Cliffhanger`, eu-west
   on a new column.
 - Apply `202611200001_library_snapshot.sql` before releasing this client so
   signed-in devices can reconcile library and list deletions.
+- Apply `202611210001_daily_recommendations.sql` and
+  `202611210002_adaptive_recommendation_inputs.sql` and `202611280001_airing_inbox_reads.sql`, then deploy both notification
+  functions with `--no-verify-jwt` so their `CRON_SECRET` checks authenticate
+  scheduled requests, then apply `supabase/cron.sql`. If the Expo project uses
+  enhanced push security, set `EXPO_ACCESS_TOKEN` for both senders.
 - Redeploy the function after editing it — editing the file alone changes nothing.
 
 ## Still needs a human

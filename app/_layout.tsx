@@ -27,8 +27,11 @@ import { cacheEvictExpired } from '@/api/cache';
 import { initAuthLinking } from '@/data/authLinking';
 import { QuickAddSheet } from '@/features/catalogue/quickAdd';
 import { CelebrationHost } from '@/features/progress/CelebrationHost';
+import { syncAiringInboxReads } from '@/features/notifications/inboxStorage';
 import {
   maybeSyncAiringNotifications,
+  ensurePushTokenRegistered,
+  importPresentedNotifications,
   registerNotificationHandlers,
 } from '@/features/notifications/notifications';
 import { flushCrashReports, installCrashReporter } from '@/observability/crashReporter';
@@ -128,6 +131,7 @@ export default function RootLayout() {
       setOnline(online);
       if (online && wasOffline.current) {
         void sync();
+        void syncAiringInboxReads(useAuthStore.getState().user?.id ?? null);
         // Crashes captured while offline queue locally; this is the moment they
         // can finally reach the backend.
         void flushCrashReports();
@@ -140,6 +144,10 @@ export default function RootLayout() {
       if (next === 'active') {
         void sync();
         void maybeSyncAiringNotifications();
+        void importPresentedNotifications();
+        void syncAiringInboxReads(useAuthStore.getState().user?.id ?? null);
+        void queryClient.invalidateQueries({ queryKey: ['recommendations'] });
+        syncRecommendationDevice();
       }
     });
 
@@ -158,6 +166,18 @@ export default function RootLayout() {
     const unsubscribeSettings = useSettingsStore.subscribe(() => {
       void maybeSyncAiringNotifications();
     });
+    function syncRecommendationDevice() {
+      if (useAuthStore.getState().user && useSettingsStore.getState().settings.dailyRecommendationPush) {
+        void ensurePushTokenRegistered();
+      }
+    }
+    const unsubscribeRecommendationDevice = useAuthStore.subscribe((state, previous) => {
+      if (state.user?.id !== previous.user?.id) {
+        syncRecommendationDevice();
+        void syncAiringInboxReads(state.user?.id ?? null);
+      }
+    });
+    syncRecommendationDevice();
 
     return () => {
       unsubscribeAuth();
@@ -165,6 +185,7 @@ export default function RootLayout() {
       unsubscribeNet();
       unsubscribeLibrary();
       unsubscribeSettings();
+      unsubscribeRecommendationDevice();
       removeNotificationHandlers();
       appStateSub.remove();
     };

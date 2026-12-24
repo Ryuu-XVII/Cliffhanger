@@ -11,6 +11,7 @@ import { useOnline } from '@/api/useOnline';
 import type { AniListMediaLite } from '@/api/anilist/types';
 import { MediaCard } from '@/features/catalogue/MediaCard';
 import { SeasonTile } from '@/features/discover/components/SeasonTile';
+import { availabilityLabels, useDailyRecommendations } from '@/features/recommendations/dailyRecommendations';
 import { MotionReveal } from '@/motion/MotionReveal';
 import { displayName, useAuthStore } from '@/stores/authStore';
 import { currentSeason, seasonLabel } from '@/utils/season';
@@ -24,14 +25,18 @@ import { Skeleton, SkeletonCard } from '@/ui/Skeleton';
 import { ErrorState } from '@/ui/States';
 import { Glyph } from '@/ui/Icon';
 import { Text } from '@/ui/Text';
+import type { DailyPick } from '../../supabase/functions/_shared/recommendations';
 
 const SECTIONS = [
-  'trending', 'popularNow', 'season', 'topRated', 'topMovies', 'airingSoon', 'topManga', 'genres',
+  'dailyPicks', 'trending', 'popularNow', 'season', 'topRated', 'topMovies', 'airingSoon', 'topManga', 'genres',
 ] as const;
 type Section = (typeof SECTIONS)[number];
-type RailOffsets = Partial<Record<DiscoverShelfId, number>>;
+type RailId = DiscoverShelfId | 'dailyPicks';
+type RailMedia = AniListMediaLite | DailyPick;
+type RailOffsets = Partial<Record<RailId, number>>;
 
-const SHELF_TITLES: Record<DiscoverShelfId, string> = {
+const SHELF_TITLES: Record<RailId, string> = {
+  dailyPicks: 'Daily picks',
   trending: 'Trending now',
   popularNow: 'Popular now',
   topRated: 'Top rated',
@@ -44,7 +49,7 @@ const RAIL_GAP = spacing.sm + 4;
 const MAX_RAIL_ITEMS = 15;
 const SEASON_PREVIEW_TILES = 4;
 const keyForSection = (section: Section) => section;
-const keyForMedia = (media: AniListMediaLite) => String(media.id);
+const keyForMedia = (media: RailMedia) => String(media.id);
 
 export default function DiscoverScreen() {
   const router = useRouter();
@@ -55,6 +60,8 @@ export default function DiscoverScreen() {
   const name = useAuthStore(displayName);
   const online = useOnline();
   const railOffsets = useRef<RailOffsets>({});
+  const { day, query: daily } = useDailyRecommendations(undefined, focused);
+  const dailyOffsets = useMemo<RailOffsets>(() => ({}), [day]);
   const season = useMemo(() => currentSeason(), []);
   const seasonName = seasonLabel(season);
 
@@ -74,12 +81,15 @@ export default function DiscoverScreen() {
   );
 
   const refreshControl = useRefreshControl(
-    () => Promise.all([...Object.values(shelves).map((shelf) => shelf.refetch()), seasonal.refetch()]),
+    () => Promise.all([...Object.values(shelves).map((shelf) => shelf.refetch()), seasonal.refetch(), daily.refetch()]),
   );
 
   const openShelf = useCallback(
-    (shelf: DiscoverShelfId) => router.push({ pathname: '/season', params: { shelf } }),
-    [router],
+    (shelf: RailId) => {
+      if (shelf === 'dailyPicks') router.push({ pathname: '/recommendations', params: { day } });
+      else router.push({ pathname: '/season', params: { shelf } });
+    },
+    [day, router],
   );
 
   const railCardWidth = Math.min(168, width * 0.42);
@@ -87,6 +97,23 @@ export default function DiscoverScreen() {
   const seasonTileWidth = (width - spacing.gutter * 2 - spacing.sm) / 2;
 
   function renderSection({ item }: ListRenderItemInfo<Section>) {
+    if (item === 'dailyPicks') {
+      return (
+        <Rail
+          key={day}
+          shelf={item}
+          items={daily.data?.picks}
+          isLoading={daily.isPending}
+          isError={daily.isError && !daily.data?.picks.length}
+          error={daily.error}
+          refetch={daily.refetch}
+          cardWidth={railCardWidth}
+          batchSize={railBatch}
+          offsets={dailyOffsets}
+          onSeeAll={openShelf}
+        />
+      );
+    }
     if (item === 'genres') {
       return (
         <View style={styles.section}>
@@ -215,8 +242,8 @@ export default function DiscoverScreen() {
 const Rail = memo(function Rail({
   shelf, items, isLoading, isError, error, refetch, cardWidth, batchSize, offsets, onSeeAll,
 }: {
-  shelf: DiscoverShelfId;
-  items?: AniListMediaLite[];
+  shelf: RailId;
+  items?: RailMedia[];
   isLoading: boolean;
   isError: boolean;
   error: unknown;
@@ -224,7 +251,7 @@ const Rail = memo(function Rail({
   cardWidth: number;
   batchSize: number;
   offsets: RailOffsets;
-  onSeeAll: (shelf: DiscoverShelfId) => void;
+  onSeeAll: (shelf: RailId) => void;
 }) {
   const cards = useMemo(() => items?.slice(0, MAX_RAIL_ITEMS) ?? [], [items]);
   const savedOffset = useRef(offsets[shelf] ?? 0).current;
@@ -234,12 +261,17 @@ const Rail = memo(function Rail({
     // Retain a shelf position across virtualization without subscribing to each frame.
     offsets[shelf] = Math.max(0, nativeEvent.contentOffset.x);
   }, [offsets, shelf]);
-  const renderCard = useCallback(
-    ({ item }: ListRenderItemInfo<AniListMediaLite>) => <MediaCard media={item} width={cardWidth} thumbnail />,
-    [cardWidth],
-  );
+  const renderCard = useCallback(({ item }: ListRenderItemInfo<RailMedia>) => {
+    const media = 'availability' in item ? {
+      id: item.id,
+      title: item.title,
+      coverImage: { large: item.cover, extraLarge: null },
+      caption: availabilityLabels[item.availability],
+    } : item;
+    return <MediaCard media={media} width={cardWidth} thumbnail />;
+  }, [cardWidth]);
   const getItemLayout = useCallback(
-    (_data: ArrayLike<AniListMediaLite> | null | undefined, index: number) => ({
+    (_data: ArrayLike<RailMedia> | null | undefined, index: number) => ({
       length: cardWidth,
       offset: spacing.gutter + index * stride,
       index,
@@ -248,7 +280,7 @@ const Rail = memo(function Rail({
   );
 
   return (
-    <View style={shelf === 'trending' ? undefined : styles.section}>
+    <View style={shelf === 'dailyPicks' ? undefined : styles.section}>
       <SectionHeader title={SHELF_TITLES[shelf]} actionLabel="See all" onAction={() => onSeeAll(shelf)} />
       {isError ? (
         <ErrorState error={error} onRetry={() => refetch()} compact />
@@ -256,6 +288,10 @@ const Rail = memo(function Rail({
         <View style={styles.railPlaceholder}>
           {[0, 1, 2].map((index) => <SkeletonCard key={index} width={cardWidth} animated={false} />)}
         </View>
+      ) : shelf === 'dailyPicks' && !cards.length ? (
+        <Text variant="bodyMd" colour="onSurfaceVariant" style={styles.rail}>
+          No picks for today yet.
+        </Text>
       ) : (
         <FlatList
           horizontal

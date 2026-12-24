@@ -23,6 +23,7 @@ export interface ScreenHeaderProps {
   onAvatarPress?: () => void;
   avatarLabel?: string;
   onNotificationsPress?: () => void;
+  hasUnreadNotifications?: boolean;
   right?: React.ReactNode;
   style?: ViewStyle;
 }
@@ -34,6 +35,7 @@ export function ScreenHeader({
   onAvatarPress,
   avatarLabel = 'A',
   onNotificationsPress,
+  hasUnreadNotifications = false,
   right,
   style,
 }: ScreenHeaderProps) {
@@ -45,8 +47,14 @@ export function ScreenHeader({
     <View style={styles.right}>
       {right}
       {onNotificationsPress ? (
-        <CircleButton accessibilityLabel="Notifications" onPress={onNotificationsPress}>
+        <CircleButton
+          accessibilityLabel={hasUnreadNotifications ? 'Notifications, unread alerts' : 'Notifications'}
+          onPress={onNotificationsPress}
+        >
           <Glyph name="bell" size={20} color={colors.onSurface} strokeWidth={1.6} />
+          {hasUnreadNotifications ? (
+            <View style={{ position: 'absolute', top: 9, right: 9, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary }} />
+          ) : null}
         </CircleButton>
       ) : null}
       {onAvatarPress ? (

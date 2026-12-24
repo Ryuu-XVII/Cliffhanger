@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, Switch, View } from 'react-native';
 
 import {
@@ -9,6 +10,7 @@ import {
   syncAiringNotifications,
 } from '@/features/notifications/notifications';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useAuthStore } from '@/stores/authStore';
 import { toast } from '@/stores/toastStore';
 import { hairline, radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -42,6 +44,8 @@ function isSameWindow(a: QuietWindow, b: QuietWindow): boolean {
 
 export default function NotificationSettingsScreen() {
   const { colors } = useTheme();
+  const router = useRouter();
+  const signedIn = useAuthStore((state) => Boolean(state.user));
   const settings = useSettingsStore((state) => state.settings);
   const update = useSettingsStore((state) => state.update);
 
@@ -94,6 +98,26 @@ export default function NotificationSettingsScreen() {
     await resync();
   }, [resync, update]);
 
+  const updateDailyPush = async (value: boolean) => {
+    if (!value) {
+      update({ dailyRecommendationPush: false });
+      return;
+    }
+    if (!signedIn) {
+      router.push('/auth');
+      return;
+    }
+    const token = await registerPushToken();
+    const allowed = await checkPermission();
+    setGranted(allowed);
+    if (!token) {
+      toast.error(allowed ? 'Could not register this device. Try again when you are online.'
+        : 'Enable notifications in your device settings first.');
+      return;
+    }
+    update({ dailyRecommendationPush: true });
+  };
+
   return (
     <Screen>
       <ScreenHeader title="Notifications" showBack />
@@ -140,7 +164,16 @@ export default function NotificationSettingsScreen() {
           />
         </Section>
 
-        <Section title="Quiet hours" hint="Alerts inside this window are skipped, not delayed.">
+        <Section title="Recommendations">
+          <ToggleRow
+            label="Daily picks push"
+            hint={signedIn ? 'Get one alert when your five picks are ready.' : 'Sign in to receive your five daily picks by push.'}
+            value={signedIn && settings.dailyRecommendationPush}
+            onChange={(value) => { void updateDailyPush(value); }}
+          />
+        </Section>
+
+        <Section title="Quiet hours" hint="Push alerts respect this window.">
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
             {QUIET_PRESETS.map((preset) => (
               <Chip

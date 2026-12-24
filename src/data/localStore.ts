@@ -105,7 +105,7 @@ export const localStore = {
  * is meant to cover. Prefix-matched rather than listed so a key added later
  * cannot quietly escape the wipe.
  */
-const DEVICE_KEY_PREFIXES = ['search:', 'crash:', 'notify:', 'settings:', 'auth:', 'sync:', 'cache:'];
+const DEVICE_KEY_PREFIXES = ['search:', 'crash:', 'notify:', 'recommendations:', 'settings:', 'auth:', 'sync:', 'cache:'];
 
 export function clearDeviceData(): void {
   for (const key of kv().getAllKeys()) {

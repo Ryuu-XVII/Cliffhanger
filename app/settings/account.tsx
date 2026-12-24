@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, View } from 'react-native';
@@ -18,6 +19,7 @@ import {
 import { supabaseConfigured } from '@/data/supabase';
 import { clearDeviceData, localStore } from '@/data/localStore';
 import { clearQueue } from '@/data/syncQueue';
+import { clearDeviceInboxCache } from '@/features/notifications/inboxStorage';
 import { useAuthStore } from '@/stores/authStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -38,6 +40,7 @@ import { Text } from '@/ui/Text';
  */
 export default function AccountSettingsScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { colors } = useTheme();
 
   const user = useAuthStore((state) => state.user);
@@ -141,9 +144,12 @@ export default function AccountSettingsScreen() {
 
       localStore.clear(uid);
       clearQueue(uid);
+      await queryClient.cancelQueries({ queryKey: ['recommendations'] });
+      queryClient.removeQueries({ queryKey: ['recommendations'] });
       // Search history, saved searches and the crash queue are not namespaced
       // by uid, so erasure has to reach them explicitly.
       clearDeviceData();
+      clearDeviceInboxCache();
       clearSession();
       resetSettings();
       await clearAniListToken();
@@ -217,7 +223,7 @@ export default function AccountSettingsScreen() {
               onPress={() =>
                 void signOutUser()
                   .then(() => toast.show('Signed out'))
-                  .catch(() => toast.error('Could not sign out'))
+                  .catch((error) => toast.error(error instanceof Error ? error.message : 'Could not sign out'))
               }
             />
           )}

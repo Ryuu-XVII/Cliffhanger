@@ -10,6 +10,7 @@ import { JumpBackIn } from '@/features/home/components/JumpBackIn';
 import { RosterCard } from '@/features/home/components/RosterCard';
 import { UpgradePrompt } from '@/features/account/UpgradePrompt';
 import { SyncBanner } from '@/features/library/components/SyncBanner';
+import { useRecommendationInbox } from '@/features/recommendations/dailyRecommendations';
 import { displayName, useAuthStore } from '@/stores/authStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { spacing } from '@/theme/tokens';
@@ -39,6 +40,7 @@ export default function HomeScreen() {
   const name = useAuthStore(displayName);
   const tabBarClearance = useTabBarClearance();
   const now = useMinuteClock();
+  const inbox = useRecommendationInbox();
 
   const watching = useMemo(
     () =>
@@ -113,7 +115,8 @@ export default function HomeScreen() {
       <ScreenHeader
         overline={formatMastheadDate(now)}
         title={`${greetingFor(now)},\n${firstName}.`}
-        onNotificationsPress={() => router.push('/settings/notifications')}
+        onNotificationsPress={() => router.push('/notifications')}
+        hasUnreadNotifications={inbox.items.some((item) => !item.read)}
         onAvatarPress={() => router.push('/(tabs)/profile')}
         avatarLabel={name}
       />
@@ -125,6 +128,12 @@ export default function HomeScreen() {
       >
         <SyncBanner />
         <UpgradePrompt />
+
+        <SectionHeader
+          title="Daily picks"
+          actionLabel="View picks"
+          onAction={() => router.push('/recommendations')}
+        />
 
         {hero ? (
           <JumpBackIn entry={hero} />

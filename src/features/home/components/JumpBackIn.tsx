@@ -72,10 +72,9 @@ export function JumpBackIn({ entry }: { entry: LibraryEntry }) {
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === 'longpress') openQuickAddForEntry(entry);
       }}
-      scaleTo={0.99}
-      rotateTo={0}
+      nativeFeedback
+      haptic={false}
       radiusFrom={radii.xl}
-      radiusTo={radii.xl}
       accessibilityLabel={`Up next: ${title}`}
       accessibilityHint={`Opens details for ${title}`}
       style={[styles.card, { height: cardHeight, backgroundColor: colors.surfaceContainerLow }]}

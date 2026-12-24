@@ -1,10 +1,60 @@
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as AuthSession from 'expo-auth-session';
+import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { setAniListToken } from '@/api/anilist';
+import { kv, readJson, writeJson } from '@/api/kv';
 import { supabase } from './supabase';
+
+export const PUSH_TOKEN_KEY = 'notify:push-token';
+export const PUSH_REGISTRATION_KEY = 'notify:registered-for';
+export const PUSH_SCHEDULE_KEY = 'notify:scheduled';
+
+let pushRegistration: Promise<void> = Promise.resolve();
+let signingOut = false;
+
+export function isSigningOut(): boolean { return signingOut; }
+
+export function savePushRegistration(token: string): Promise<void> {
+  if (signingOut) return Promise.reject(new Error('Sign-out is in progress.'));
+  const registration = pushRegistration.then(async () => {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    const uid = data.session?.user.id;
+    if (!uid) return;
+
+    const previous = readJson<string>(PUSH_TOKEN_KEY);
+    if (previous && previous !== token) await removePushRegistration(uid, previous);
+    const offset = new Date().getTimezoneOffset();
+    // Keep the token even if the response is lost. Sign-out can still revoke it.
+    writeJson(PUSH_TOKEN_KEY, token);
+    const { error: registrationError } = await supabase.from('devices').upsert({
+      user_id: uid,
+      token,
+      platform: Platform.OS,
+      timezone_offset_minutes: -offset,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'user_id,token' });
+    if (registrationError) throw registrationError;
+    writeJson(PUSH_REGISTRATION_KEY, { key: `${uid}:${token}:${offset}`, time: Date.now() });
+  });
+  pushRegistration = registration.catch(() => undefined);
+  return registration;
+}
+
+async function removePushRegistration(uid: string, token: string): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const { error } = await supabase.from('devices').delete().eq('user_id', uid).eq('token', token)
+      .abortSignal(controller.signal);
+    if (error) throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Lazy rather than a module-level constant: computing it eagerly at import
@@ -38,7 +88,35 @@ export async function signUpWithEmail(email: string, password: string, displayNa
 }
 export async function signInWithEmail(email: string, password: string) { const { data, error } = await supabase.auth.signInWithPassword({ email, password }); if (error) throw error; return data.user!; }
 export async function resetPassword(email: string) { const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: authCallbackUrl() }); if (error) throw error; }
-export async function signOutUser() { const { error } = await supabase.auth.signOut(); if (error) throw error; await clearAniListToken(); }
+export async function signOutUser() {
+  if (signingOut) throw new Error('Sign-out is in progress.');
+  signingOut = true;
+  try {
+    await pushRegistration;
+    const token = readJson<string>(PUSH_TOKEN_KEY);
+    if (token) {
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (data.session) await removePushRegistration(data.session.user.id, token);
+        kv().delete(PUSH_TOKEN_KEY);
+        kv().delete(PUSH_REGISTRATION_KEY);
+      } catch {
+        throw new Error('Could not disconnect this device from push notifications. Check your connection and try signing out again.');
+      }
+    }
+    if (Platform.OS === 'android' || Platform.OS === 'ios') {
+      await Promise.all([Notifications.cancelAllScheduledNotificationsAsync(), Notifications.dismissAllNotificationsAsync()]);
+      Notifications.clearLastNotificationResponse();
+      kv().delete(PUSH_SCHEDULE_KEY);
+    }
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    if (error) throw error;
+    await clearAniListToken();
+  } finally {
+    signingOut = false;
+  }
+}
 export function isGoogleConfigured() { return Boolean(process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID ?? process.env.VITE_GOOGLE_CLIENT_ID); }
 export async function signInWithGoogle() { const { data, error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: authCallbackUrl(), skipBrowserRedirect: true } }); if (error || !data.url) throw error ?? new Error('Google sign-in failed'); await finishOAuth(data.url); return (await supabase.auth.getUser()).data.user!; }
 export async function isAppleAvailable() { return Platform.OS === 'ios' && AppleAuthentication.isAvailableAsync(); }

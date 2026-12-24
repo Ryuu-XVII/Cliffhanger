@@ -49,8 +49,8 @@ export function AiringRow({
   return (
     <PressableScale
       onPress={() => router.push({ pathname: '/title/[id]', params: { id: String(media.id) } })}
-      scaleTo={0.985}
-      rotateTo={0}
+      nativeFeedback
+      haptic={false}
       radiusFrom={0}
       accessibilityLabel={`${title}, episode ${item.episode}, airs at ${clock}, ${pill}`}
       style={[

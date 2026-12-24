@@ -110,6 +110,7 @@ export interface UserSettings {
   theme: ThemeId;
   accent: 'signal' | 'amber' | 'cyan' | 'matcha';
   notificationsEnabled: boolean;
+  dailyRecommendationPush: boolean;
   /** Default for newly added WATCHING entries. Planning defaults off (§15). */
   notifyOnAiringDefault: boolean;
   quietHours: QuietHours | null;
@@ -131,6 +132,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   // anything is exactly the pattern that gets an app's permission prompt
   // reflexively denied.
   notificationsEnabled: false,
+  dailyRecommendationPush: false,
   notifyOnAiringDefault: false,
   quietHours: null,
   reduceMotion: false,

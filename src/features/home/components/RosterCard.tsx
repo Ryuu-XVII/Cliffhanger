@@ -48,7 +48,8 @@ export function RosterCard({ entry }: { entry: LibraryEntry }) {
         if (event.nativeEvent.actionName === 'longpress') openQuickAddForEntry(entry);
       }}
       radiusFrom={radii.lg}
-      rotateTo={0}
+      nativeFeedback
+      haptic={false}
       accessibilityLabel={`${title}, ${noun} ${entry.progress}${total ? ` of ${total}` : ''}`}
       style={styles.card}
     >

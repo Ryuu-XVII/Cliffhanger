@@ -12,6 +12,9 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { isWithinQuietHours } from '@/utils/time';
 import { palette } from '@/theme/tokens';
 import { supabase } from '@/data/supabase';
+import { isSigningOut, PUSH_REGISTRATION_KEY, PUSH_SCHEDULE_KEY, PUSH_TOKEN_KEY, savePushRegistration } from '@/data/auth';
+import { markAiringInboxRead, saveInboxItem, type InboxItem } from './inboxStorage';
+import { isDailyDate } from '../../../supabase/functions/_shared/recommendations';
 
 /**
  * F-13 airing notifications.
@@ -33,25 +36,21 @@ import { supabase } from '@/data/supabase';
  * server skips anything already covered - see reportLocalScheduleHorizon.
  */
 
-const SCHEDULED_KEY = 'notify:scheduled';
-const TOKEN_KEY = 'notify:push-token';
 const SCHEDULE_WINDOW_SECONDS = 7 * 24 * 3600;
 /** A week of airings never fills this many pages; the cap is a runaway guard. */
 const MAX_SCHEDULE_PAGES = 10;
 
 interface ScheduledRecord {
   /** idempotency key -> expo notification id */
-  [key: string]: { id: string; airingAt: number };
+  [key: string]: { id: string; airingAt: number; uid?: string; item?: InboxItem };
 }
 
 export function registerNotificationHandlers(): () => void {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
+    handleNotification: async (notification) => {
+      const show = Boolean(notificationTarget(notification));
+      return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
+    },
   });
 
   if (Platform.OS === 'android') {
@@ -63,14 +62,23 @@ export function registerNotificationHandlers(): () => void {
       lightColor: palette.primary,
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
     });
+    void Notifications.setNotificationChannelAsync('recommendations', {
+      name: 'Daily anime picks',
+      importance: Notifications.AndroidImportance.DEFAULT,
+      sound: 'default',
+    });
   }
 
   // §11: deep-link straight to the title detail screen.
   const responseSubscription = Notifications.addNotificationResponseReceivedListener(openFromResponse);
+  const receivedSubscription = Notifications.addNotificationReceivedListener(recordNotification);
   void Notifications.getLastNotificationResponseAsync().then((response) => {
     if (response) openFromResponse(response);
-  });
-  return () => responseSubscription.remove();
+  }).catch(() => undefined);
+  return () => {
+    responseSubscription.remove();
+    receivedSubscription.remove();
+  };
 }
 
 /*
@@ -87,29 +95,82 @@ export function registerNotificationHandlers(): () => void {
  * redirect has already run and cannot clobber us.
  */
 let navigationReady = false;
-let pendingTitleId: number | null = null;
+let pendingNotification: Notifications.Notification | null = null;
+let lastOpened: string | undefined;
 
-function pushTitle(anilistId: number): void {
-  router.push({ pathname: '/title/[id]', params: { id: String(anilistId) } });
+function notificationTarget(notification: Notifications.Notification) {
+  if (isSigningOut()) return null;
+  const data = notification.request.content.data ?? {};
+  const uid = useLibraryStore.getState().uid;
+  if (typeof data.accountId === 'string' && uid !== data.accountId) return null;
+  if (data.kind === 'daily-recommendations') {
+    if (!isDailyDate(data.day)) return null;
+    return { kind: 'daily' as const, id: 'daily:' + data.day, day: data.day };
+  }
+  const anilistId = typeof data.anilistId === 'number' || typeof data.anilistId === 'string' ? Number(data.anilistId) : 0;
+  if (!Number.isSafeInteger(anilistId) || anilistId <= 0) return null;
+  const episode = Number(data.episode);
+  return {
+    kind: 'airing' as const, anilistId, episode: Number.isSafeInteger(episode) && episode > 0 ? episode : undefined,
+    id: Number.isSafeInteger(episode) && episode > 0
+      ? `airing:${anilistId}:${episode}`
+      : 'airing:' + (notification.request.identifier ?? anilistId),
+  };
 }
 
-function openTitle(anilistId: number): void {
-  if (!navigationReady) {
-    pendingTitleId = anilistId;
-    return;
+function recordNotification(notification: Notifications.Notification): InboxItem | null {
+  const uid = useLibraryStore.getState().uid;
+  const target = notificationTarget(notification);
+  if (!target) return null;
+  const { title, body } = notification.request.content;
+  const item: InboxItem = {
+    ...target, title: title || (target.kind === 'daily' ? 'Your daily anime picks' : 'New episode'),
+    body: body ?? '', time: notification.date || Date.now(), read: false,
+  };
+  if (uid) saveInboxItem(uid, item);
+  return item;
+}
+
+export async function importPresentedNotifications(): Promise<void> {
+  importScheduledInbox();
+  try {
+    for (const notification of await Notifications.getPresentedNotificationsAsync()) recordNotification(notification);
+  } catch {
+    // The OS may not expose the notification tray on this platform.
   }
-  pushTitle(anilistId);
+}
+
+function importScheduledInbox(): void {
+  const uid = useLibraryStore.getState().uid;
+  if (!uid || isSigningOut()) return;
+  const now = Date.now();
+  for (const record of Object.values(readJson<ScheduledRecord>(PUSH_SCHEDULE_KEY) ?? {})) {
+    if (record.uid === uid && record.item && record.item.time <= now) saveInboxItem(uid, record.item);
+  }
+}
+
+function openNotification(notification: Notifications.Notification): void {
+  const identifier = notification.request.identifier;
+  if (identifier && identifier === lastOpened) return;
+  const item = recordNotification(notification);
+  if (!item) return;
+  lastOpened = identifier;
+  if (item.kind === 'daily') {
+    router.push({ pathname: '/recommendations', params: { day: item.day } });
+  } else {
+    const uid = useLibraryStore.getState().uid;
+    if (uid) void markAiringInboxRead(uid, item);
+    router.push({ pathname: '/title/[id]', params: { id: String(item.anilistId) } });
+  }
 }
 
 function openFromResponse(response: Notifications.NotificationResponse): void {
-  const data = (response.notification.request.content.data ?? {}) as {
-    anilistId?: number | string;
-  };
-  // Local alerts carry a number, Expo push carries a string - the payload
-  // survives a JSON round trip on the way through Expo's service.
-  const anilistId = Number(data.anilistId);
-  if (!Number.isFinite(anilistId) || anilistId <= 0) return;
-  openTitle(anilistId);
+  const { notification } = response;
+  if (!navigationReady) {
+    pendingNotification = notification;
+    return;
+  }
+  openNotification(notification);
 }
 
 /**
@@ -118,9 +179,10 @@ function openFromResponse(response: Notifications.NotificationResponse): void {
  */
 export function markNavigationReady(): void {
   navigationReady = true;
-  const pending = pendingTitleId;
-  pendingTitleId = null;
-  if (pending !== null) pushTitle(pending);
+  const pending = pendingNotification;
+  pendingNotification = null;
+  if (pending) openNotification(pending);
+  void importPresentedNotifications();
 }
 
 export async function checkPermission(): Promise<boolean> {
@@ -140,22 +202,12 @@ export async function requestPermission(): Promise<boolean> {
  * The FCM/Expo push token, handed to the backend so the scheduled function can
  * reach this device. Failure is non-fatal: local scheduling still works.
  */
-export async function registerPushToken(): Promise<string | null> {
+export async function registerPushToken(askForPermission = true): Promise<string | null> {
   try {
-    if (!(await requestPermission())) return null;
+    if (!(await (askForPermission ? requestPermission() : checkPermission()))) return null;
     const projectId = Constants.expoConfig?.extra?.eas?.projectId;
     const token = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
-    writeJson(TOKEN_KEY, token.data);
-    const { data: userData } = await supabase.auth.getUser();
-    if (userData.user) {
-      const { error } = await supabase.from('devices').upsert({
-        user_id: userData.user.id,
-        token: token.data,
-        platform: Platform.OS,
-        timezone_offset_minutes: -new Date().getTimezoneOffset(),
-      }, { onConflict: 'user_id,token' });
-      if (error) throw error;
-    }
+    await savePushRegistration(token.data);
     return token.data;
   } catch {
     return null;
@@ -194,6 +246,9 @@ export function syncAiringNotifications(
 }
 
 async function runScheduling(options: { requestPermission?: boolean }): Promise<number> {
+  const uid = useLibraryStore.getState().uid;
+  if (!uid || isSigningOut()) return 0;
+  importScheduledInbox();
   const settings = useSettingsStore.getState().settings;
   if (!settings.notificationsEnabled) {
     await cancelAll();
@@ -230,7 +285,8 @@ async function runScheduling(options: { requestPermission?: boolean }): Promise<
     scheduleItems.push(...page.items);
     if (!page.hasNextPage) break;
   }
-  const existing = readJson<ScheduledRecord>(SCHEDULED_KEY) ?? {};
+  if (isSigningOut() || useLibraryStore.getState().uid !== uid) return 0;
+  const existing = readJson<ScheduledRecord>(PUSH_SCHEDULE_KEY) ?? {};
   const next: ScheduledRecord = {};
   let scheduled = 0;
 
@@ -244,7 +300,7 @@ async function runScheduling(options: { requestPermission?: boolean }): Promise<
     const key = idempotencyKey(media.id, item.episode);
     const already = existing[key];
 
-    if (already && already.airingAt === item.airingAt) {
+    if (already?.uid === uid && already.airingAt === item.airingAt) {
       next[key] = already;
       continue;
     }
@@ -258,12 +314,14 @@ async function runScheduling(options: { requestPermission?: boolean }): Promise<
     if (isWithinQuietHours(fireAt, settings.quietHours)) continue;
 
     const title = resolveTitle(entry.snapshot.title, settings.titleLanguage);
+    const body = `Episode ${item.episode} is out.`;
+    if (isSigningOut() || useLibraryStore.getState().uid !== uid) break;
     const id = await Notifications.scheduleNotificationAsync({
       content: {
         title,
-        body: `Episode ${item.episode} is out.`,
+        body,
         sound: 'default',
-        data: { anilistId: media.id, episode: item.episode },
+        data: { anilistId: media.id, episode: item.episode, accountId: uid },
       },
       // channelId is a property of the *trigger*, not the content. Putting it
       // on the content silently did nothing, so every alert landed on Android's
@@ -276,7 +334,10 @@ async function runScheduling(options: { requestPermission?: boolean }): Promise<
       },
     });
 
-    next[key] = { id, airingAt: item.airingAt };
+    next[key] = { id, airingAt: item.airingAt, uid, item: {
+      kind: 'airing', id: 'airing:' + key, anilistId: media.id, episode: item.episode, title, body,
+      time: fireAt.getTime(), read: false,
+    } };
     scheduled += 1;
   }
 
@@ -287,7 +348,13 @@ async function runScheduling(options: { requestPermission?: boolean }): Promise<
     }
   }
 
-  writeJson(SCHEDULED_KEY, next);
+  if (isSigningOut() || useLibraryStore.getState().uid !== uid) {
+    await Promise.all(Object.values(next).map(({ id }) => Notifications.cancelScheduledNotificationAsync(id)));
+    return 0;
+  }
+  // A due alert may have fired while this pass was fetching the schedule.
+  importScheduledInbox();
+  writeJson(PUSH_SCHEDULE_KEY, next);
   // Everything up to `to` is now covered locally, so the server must not also
   // push it. Reported after the pass, not before, so a failed pass never claims
   // coverage it does not have.
@@ -296,8 +363,9 @@ async function runScheduling(options: { requestPermission?: boolean }): Promise<
 }
 
 export async function cancelAll(): Promise<void> {
+  importScheduledInbox();
   await Notifications.cancelAllScheduledNotificationsAsync().catch(() => undefined);
-  writeJson(SCHEDULED_KEY, {});
+  writeJson(PUSH_SCHEDULE_KEY, {});
   // Nothing is scheduled locally any more; hand delivery back to the server.
   await reportLocalScheduleHorizon(0);
 }
@@ -314,7 +382,7 @@ export async function cancelAll(): Promise<void> {
  */
 async function reportLocalScheduleHorizon(untilSeconds: number): Promise<void> {
   try {
-    const token = readJson<string>(TOKEN_KEY);
+    const token = readJson<string>(PUSH_TOKEN_KEY);
     if (!token) return;
     const { data } = await supabase.auth.getUser();
     if (!data.user) return;
@@ -328,7 +396,9 @@ async function reportLocalScheduleHorizon(untilSeconds: number): Promise<void> {
   }
 }
 
-const REGISTERED_FOR_KEY = 'notify:registered-for';
+const registrationKey = (uid: string, token: string) =>
+  `${uid}:${token}:${new Date().getTimezoneOffset()}`;
+let registration: Promise<void> | null = null;
 
 /**
  * Makes sure the signed-in account actually owns a `devices` row for this
@@ -338,16 +408,20 @@ const REGISTERED_FOR_KEY = 'notify:registered-for';
  * alerts the way the app leads them to. This re-runs whenever the identity or
  * the token changes and no-ops otherwise.
  */
-export async function ensurePushTokenRegistered(): Promise<void> {
+export function ensurePushTokenRegistered(): Promise<void> {
+  registration ??= refreshRegistration().finally(() => { registration = null; });
+  return registration;
+}
+
+async function refreshRegistration(): Promise<void> {
   try {
     const { data } = await supabase.auth.getUser();
     if (!data.user) return;
 
-    const token = readJson<string>(TOKEN_KEY);
-    if (token && readJson<string>(REGISTERED_FOR_KEY) === `${data.user.id}:${token}`) return;
-
-    const fresh = await registerPushToken();
-    if (fresh) writeJson(REGISTERED_FOR_KEY, `${data.user.id}:${fresh}`);
+    const token = readJson<string>(PUSH_TOKEN_KEY);
+    const stored = readJson<{ key: string; time: number }>(PUSH_REGISTRATION_KEY);
+    if (token && stored?.key === registrationKey(data.user.id, token) && Date.now() - stored.time < 86_400_000) return;
+    await registerPushToken(false);
   } catch {
     /* Push is an enhancement; local scheduling still covers the week. */
   }
@@ -355,7 +429,7 @@ export async function ensurePushTokenRegistered(): Promise<void> {
 
 /** Count of alerts currently queued on the device, for the settings screen. */
 export function scheduledCount(): number {
-  return Object.keys(readJson<ScheduledRecord>(SCHEDULED_KEY) ?? {}).length;
+  return Object.keys(readJson<ScheduledRecord>(PUSH_SCHEDULE_KEY) ?? {}).length;
 }
 
 const LAST_RUN_KEY = 'notify:last-run';
@@ -376,6 +450,7 @@ function watchSignature(): string {
     .join(',');
 
   return [
+    useLibraryStore.getState().uid,
     ids,
     settings.notificationsEnabled ? 'on' : 'off',
     settings.notifyOnAiringDefault ? 'default-on' : 'default-off',
@@ -410,6 +485,7 @@ export function maybeSyncAiringNotifications(): Promise<number | null> {
 }
 
 async function runMaybeSync(): Promise<number | null> {
+  if (isSigningOut()) return null;
   const settings = useSettingsStore.getState().settings;
   const signature = watchSignature();
   const previousSignature = readJson<string>(SIGNATURE_KEY);

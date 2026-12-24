@@ -38,15 +38,36 @@ select cron.schedule(
   );$$
 );
 
+-- Compile and send each account's local-date list in bounded batches.
+select cron.unschedule(jobid) from cron.job where jobname = 'cliffhanger-daily-recommendations';
+select cron.schedule(
+  'cliffhanger-daily-recommendations',
+  '*/10 * * * *',
+  $$select net.http_post(
+    url := 'https://sturyqkojzjlxmnxmvud.supabase.co/functions/v1/daily-recommendations',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'Authorization', 'Bearer ' || (
+        select decrypted_secret from vault.decrypted_secrets
+        where name = 'cliffhanger_cron_secret'
+      )
+    ),
+    body := '{}'::jsonb,
+    timeout_milliseconds := 60000
+  );$$
+);
+
 -- Receipts only need to outlive the function's lookback window. Without this
 -- the table grows without bound for the life of the project.
 select cron.unschedule(jobid) from cron.job where jobname = 'cliffhanger-purge-receipts';
 select cron.schedule(
   'cliffhanger-purge-receipts',
   '17 4 * * *',
-  $$select public.purge_notification_receipts();$$
+  $$select public.purge_notification_receipts();
+  delete from public.daily_recommendations where created_at < now() - interval '90 days';
+  delete from public.airing_notification_inbox where created_at < now() - interval '90 days';$$
 );
 
--- Verify both jobs are registered and watch their outcomes:
+-- Verify the jobs are registered and watch their outcomes:
 --   select jobname, schedule, active from cron.job;
 --   select * from cron.job_run_details order by start_time desc limit 20;

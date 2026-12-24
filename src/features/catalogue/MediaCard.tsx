@@ -4,10 +4,12 @@ import { View, type ViewStyle } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
 import type { AniListMediaLite } from '@/api/anilist/types';
+import { getMedia } from '@/api/anilist';
 import { formatLabel } from '@/data/transforms';
 import { resolveTitle } from '@/data/titles';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { toast } from '@/stores/toastStore';
 import { aspect, radii, spacing } from '@/theme/tokens';
 import { Cover } from '@/ui/Cover';
 import { PressableScale } from '@/ui/PressableScale';
@@ -22,7 +24,12 @@ import { openQuickAddForMedia } from '@/features/catalogue/quickAdd';
  * needs: score, format, and whether it is already in the library.
  */
 export interface MediaCardProps {
-  media: AniListMediaLite;
+  media: AniListMediaLite | {
+    id: number;
+    title: AniListMediaLite['title'];
+    coverImage: Pick<NonNullable<AniListMediaLite['coverImage']>, 'large' | 'extraLarge'> | null;
+    caption: string;
+  };
   width: number;
   /** Drives the in-card parallax during scroll (§9). */
   scrollY?: SharedValue<number>;
@@ -48,7 +55,7 @@ export const MediaCard = memo(function MediaCard({
 
   const title = resolveTitle(media.title, language);
   const height = width / aspect.cover;
-  const score = media.averageScore ? (media.averageScore / 10).toFixed(1) : null;
+  const score = 'averageScore' in media && media.averageScore ? (media.averageScore / 10).toFixed(1) : null;
   const { large, extraLarge } = media.coverImage ?? {};
   const coverUri = (thumbnail ? large ?? extraLarge : extraLarge ?? large) ?? null;
 
@@ -62,7 +69,15 @@ export const MediaCard = memo(function MediaCard({
    * to cost a trip into the detail screen and back every time. The sheet itself
    * is hosted once at the root - see features/catalogue/quickAdd.
    */
-  const quickAdd = useCallback(() => openQuickAddForMedia(media), [media]);
+  const quickAdd = useCallback(() => {
+    if ('caption' in media) {
+      void getMedia(media.id).then(openQuickAddForMedia).catch(() => {
+        toast.error('Could not load this title. Try again.');
+      });
+    } else {
+      openQuickAddForMedia(media);
+    }
+  }, [media]);
 
   return (
     <PressableScale
@@ -126,7 +141,7 @@ export const MediaCard = memo(function MediaCard({
 
       {showMeta ? (
         <Text variant="mono" uppercase colour="onSurfaceVariant" numberOfLines={1} style={{ marginTop: 4, fontSize: 10.5 }}>
-          {[formatLabel(media.format), media.seasonYear ?? media.startDate?.year ?? null]
+          {'caption' in media ? media.caption : [formatLabel(media.format), media.seasonYear ?? media.startDate?.year ?? null]
             .filter(Boolean)
             .join(' · ')}
         </Text>

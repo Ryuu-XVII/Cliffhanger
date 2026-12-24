@@ -108,10 +108,11 @@ Deno.serve(async (request) => {
   // Batch the per-user lookups instead of querying inside the loop - the old
   // version issued one profile and one devices query per matching entry.
   const userIds = Array.from(new Set(entries.map((row) => row.user_id)));
-  const [{ data: profiles }, { data: devices }] = await Promise.all([
+  const [{ data: profiles, error: profileError }, { data: devices, error: deviceError }] = await Promise.all([
     supabase.from('profiles').select('id,settings').in('id', userIds),
     supabase.from('devices').select('user_id,token,timezone_offset_minutes,local_schedule_until,updated_at').in('user_id', userIds).order('updated_at', { ascending: false }),
   ]);
+  if (profileError || deviceError) return Response.json({ error: 'Could not load notification preferences or devices' }, { status: 500 });
 
   const settingsByUser = new Map((profiles ?? []).map((row) => [row.id, (row.settings ?? {}) as Record<string, unknown>]));
   const tokensByUser = new Map<string, string[]>();
@@ -150,17 +151,17 @@ Deno.serve(async (request) => {
   const tokensNeedingPush = (userId: string, airingAt: number): string[] =>
     (tokensByUser.get(userId) ?? []).filter((token) => (horizonByToken.get(token) ?? 0) < airingAt);
 
-  // Work out every notification this run *would* send, before sending any.
+  // The inbox records eligible episodes independently of device delivery.
   interface Candidate {
     id: string;
     user_id: string;
     anilist_id: number;
     episode: number;
     title: string;
-    /** Tokens this candidate still has to reach; never empty. */
+    created_at: string;
     tokens: string[];
   }
-  const candidates: Candidate[] = [];
+  const candidates = new Map<string, Candidate>();
 
   for (const airing of relevant) {
     const mediaId = airing.media!.id;
@@ -174,31 +175,39 @@ Deno.serve(async (request) => {
       // `false` treated a user with no synced profile row as opted *in*, which
       // is the exact inversion of what the app asks them during onboarding.
       if (entryData.notify !== true && settings.notifyOnAiringDefault !== true) continue;
-      // Quiet hours are about when the person is disturbed, so they are tested
-      // against the moment this run sends, not against the broadcast time.
-      if (isQuietHours(settings.quietHours as { start?: string; end?: string } | null, offsetByUser.get(entry.user_id) ?? 0, now)) continue;
+      const quietHours = settings.quietHours as { start?: string; end?: string } | null;
+      const offset = offsetByUser.get(entry.user_id) ?? 0;
+      const tokens = isQuietHours(quietHours, offset, now) ? [] : tokensNeedingPush(entry.user_id, airing.airingAt);
+      if (tokens.length === 0 && isQuietHours(quietHours, offset, airing.airingAt)) continue;
 
-      // Only the devices that are not already going to raise this themselves -
-      // see horizonByToken. No such device means nothing to send.
-      const tokens = tokensNeedingPush(entry.user_id, airing.airingAt);
-      if (tokens.length === 0) continue;
-
-      candidates.push({
-        id: entry.user_id + ':' + mediaId + ':' + airing.episode,
+      const id = entry.user_id + ':' + mediaId + ':' + airing.episode;
+      candidates.set(id, {
+        id,
         user_id: entry.user_id,
         anilist_id: mediaId,
         episode: airing.episode,
         title: resolveTitle(airing.media!.title, String(settings.titleLanguage ?? 'english')),
+        created_at: new Date(airing.airingAt * 1000).toISOString(),
         tokens,
       });
     }
   }
-  if (candidates.length === 0) return Response.json({ sent: 0, claimed: 0 });
+  if (candidates.size === 0) return Response.json({ sent: 0, claimed: 0 });
+
+  const episodes = [...candidates.values()];
+  for (let index = 0; index < episodes.length; index += ENTRY_PAGE) {
+    const rows = episodes.slice(index, index + ENTRY_PAGE).map(({ user_id, anilist_id, episode, title, created_at }) => ({
+      user_id, anilist_id, episode, title, created_at,
+    }));
+    const { error } = await supabase.from('airing_notification_inbox')
+      .upsert(rows, { onConflict: 'user_id,anilist_id,episode', ignoreDuplicates: true });
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+  }
 
   // Claim each device independently so a failed ticket can be retried without
   // sending the same episode again to devices whose tickets Expo accepted.
   const tokenHashes = new Map<string, Promise<string>>();
-  const messages = await Promise.all(candidates.flatMap((candidate) =>
+  const messages = await Promise.all(episodes.flatMap((candidate) =>
     candidate.tokens.map((token) => ({
       legacyId: candidate.id,
       token,
@@ -213,7 +222,7 @@ Deno.serve(async (request) => {
         body: 'Episode ' + candidate.episode + ' is out.',
         sound: 'default',
         channelId: 'airing',
-        data: { anilistId: String(candidate.anilist_id), episode: String(candidate.episode) },
+        data: { anilistId: String(candidate.anilist_id), episode: String(candidate.episode), accountId: candidate.user_id },
       },
     })),
   ).map(async ({ token, receipt, ...item }) => {
@@ -229,6 +238,7 @@ Deno.serve(async (request) => {
   let claimed = 0;
   let rejected = 0;
   let unconfirmed = 0;
+  const accessToken = Deno.env.get('EXPO_ACCESS_TOKEN');
   for (let index = 0; index < messages.length; index += PUSH_CHUNK) {
     const chunk = messages.slice(index, index + PUSH_CHUNK);
     // Respect receipts written by the previous per-user sender during rollout.
@@ -256,7 +266,10 @@ Deno.serve(async (request) => {
     try {
       const push = await fetch('https://exp.host/--/api/v2/push/send', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}),
+        },
         body: JSON.stringify(outgoing.map((item) => item.message)),
       });
       outcome = push.ok

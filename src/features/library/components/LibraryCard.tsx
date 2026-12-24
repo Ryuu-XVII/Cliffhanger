@@ -78,8 +78,8 @@ export function LibraryCard({
       }}
       style={[{ width }, style ?? {}]}
       radiusFrom={radii.lg}
-      radiusTo={radii.lg}
-      rotateTo={0}
+      nativeFeedback
+      haptic={false}
       accessibilityLabel={`${title}, ${noun} ${entry.progress}${total ? ` of ${total}` : ''}`}
       accessibilityHint={`Opens details for ${title}. Long press to change its list.`}
     >

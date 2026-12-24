@@ -240,6 +240,8 @@ export default function LibraryScreen() {
                 key={key}
                 label={active ? `${SORT_LABELS[key]} ${view.descending ? '↓' : '↑'}` : SORT_LABELS[key]}
                 selected={active}
+                nativeFeedback
+                haptic={false}
                 accessibilityLabel={
                   active
                     ? `${SORT_LABELS[key]}, ${view.descending ? 'descending' : 'ascending'}. Tap to reverse.`
@@ -262,6 +264,8 @@ export default function LibraryScreen() {
               key={value ?? 'all'}
               label={value === null ? 'All' : value === 'ANIME' ? 'Anime' : 'Manga'}
               selected={view.mediaType === value}
+              nativeFeedback
+              haptic={false}
               onPress={() => view.setMediaType(value as MediaType | null)}
             />
           ))}
@@ -273,12 +277,14 @@ export default function LibraryScreen() {
               Custom lists
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm }}>
-              <Chip label="All" selected={view.listId === null} onPress={() => view.setListId(null)} />
+              <Chip label="All" selected={view.listId === null} nativeFeedback haptic={false} onPress={() => view.setListId(null)} />
               {lists.map((list) => (
                 <Chip
                   key={list.id}
                   label={list.name}
                   selected={view.listId === list.id}
+                  nativeFeedback
+                  haptic={false}
                   onPress={() => view.setListId(view.listId === list.id ? null : list.id)}
                 />
               ))}
@@ -292,13 +298,15 @@ export default function LibraryScreen() {
               Genre
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm }}>
-              <Chip label="Any" selected={view.genre === null} onPress={() => view.setGenre(null)} />
+              <Chip label="Any" selected={view.genre === null} nativeFeedback haptic={false} onPress={() => view.setGenre(null)} />
               {genres.map((genre) => (
                 <Chip
                   key={genre}
                   label={genre}
                   compact
                   selected={view.genre === genre}
+                  nativeFeedback
+                  haptic={false}
                   onPress={() => view.setGenre(view.genre === genre ? null : genre)}
                 />
               ))}

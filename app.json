@@ -2,7 +2,7 @@
   "expo": {
     "name": "Cliffhanger",
     "slug": "cliffhanger",
-    "version": "1.0.1",
+    "version": "1.0.6",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "cliffhanger",
@@ -27,7 +27,7 @@
     },
     "android": {
       "package": "com.adnaan.cliffhanger",
-      "versionCode": 2,
+      "versionCode": 7,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#0E0D0B",
@@ -47,6 +47,7 @@
     },
     "plugins": [
       "./plugins/withReleaseSigning",
+      "./plugins/withReleaseFirebase",
       "./plugins/withHighRefreshRate",
       "expo-router",
       "expo-font",
